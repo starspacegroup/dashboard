@@ -72,6 +72,7 @@
 <div class="app">
 	{#if !isMinimalLayout}
 	<header>
+		<a class="brand-logo" href="/" aria-label="Dashboard home"><img src="/favicon.svg" alt="" width="32" height="32" /></a>
 		{#if data.devPreview}
 			<!-- Every number below is sample data, and it would be very easy to
 			     forget that. Say so, permanently, in the chrome. -->
@@ -206,6 +207,15 @@
 
 	.github-signin-button:active {
 		transform: translateY(0);
+	}
+
+	.brand-logo {
+		display: inline-flex;
+		margin-right: auto;
+	}
+
+	.brand-logo img {
+		border-radius: 8px;
 	}
 
 	.github-icon {
