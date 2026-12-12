@@ -62,6 +62,13 @@
 		severity: string;
 		headline: string;
 		ends: number | null; // unix seconds
+		description?: string;
+		instruction?: string;
+		areaDesc?: string;
+		senderName?: string;
+		onset?: number | null;
+		urgency?: string;
+		certainty?: string;
 	}
 
 	interface HourlyData {
@@ -114,11 +121,35 @@
 					event: a.event,
 					severity: a.severity,
 					headline: a.headline,
-					endsText: a.ends ? formatAlertEnds(a.ends) : ''
+					endsText: a.ends ? formatAlertEnds(a.ends) : '',
+					description: a.description ?? '',
+					instruction: a.instruction ?? '',
+					areaDesc: a.areaDesc ?? '',
+					senderName: a.senderName ?? '',
+					onsetText: a.onset ? formatAlertDateTime(a.onset) : '',
+					endsFullText: a.ends ? formatAlertDateTime(a.ends) : '',
+					urgency: a.urgency ?? '',
+					certainty: a.certainty ?? ''
 				}))
 			);
 		} else {
 			clearWidgetAlert(widget.id);
+		}
+	}
+
+	// "Sat, Dec 12, 3:10 PM" in the widget's own timezone, for the detail modal.
+	function formatAlertDateTime(ts: number): string {
+		try {
+			return new Date(ts * 1000).toLocaleString('en-US', {
+				weekday: 'short',
+				month: 'short',
+				day: 'numeric',
+				hour: 'numeric',
+				minute: '2-digit',
+				...(timezone ? { timeZone: timezone } : {})
+			});
+		} catch {
+			return '';
 		}
 	}
 

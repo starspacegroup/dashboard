@@ -3,7 +3,7 @@
 	import { widgets, isDraggingAny } from '$lib/stores/widgets';
 	import { liveTitles } from '$lib/stores/liveTitles';
 	import type { LiveTitle } from '$lib/stores/liveTitles';
-	import { widgetAlerts, alertColorFor } from '$lib/stores/widgetAlerts';
+	import { widgetAlerts, alertColorFor, type WidgetAlert } from '$lib/stores/widgetAlerts';
 	import { createEventDispatcher, onDestroy } from 'svelte';
 
 	export let widget: Widget;
@@ -35,6 +35,26 @@
 	function closeAlerts() {
 		alertsOpen = false;
 	}
+
+	// Full-detail modal for one alert. The panel row is a summary; the NWS
+	// narrative, instructions and affected areas are too long for it.
+	let detailAlert: WidgetAlert | null = null;
+
+	function openDetail(a: WidgetAlert) {
+		detailAlert = a;
+		alertsOpen = false;
+	}
+
+	function closeDetail() {
+		detailAlert = null;
+	}
+
+	function handleDetailKeydown(event: KeyboardEvent) {
+		if (event.key === 'Escape' && detailAlert) closeDetail();
+	}
+
+	// The alert can expire while its modal is open.
+	$: if (detailAlert && !alerts.length) detailAlert = null;
 
 	function handleAlertKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape' && alertsOpen) {
@@ -519,13 +539,20 @@
 		{#if alertsOpen && alerts.length}
 			<div class="alert-panel" data-alert-scope={widget.id} role="group" aria-label="Active weather alerts">
 				{#each alerts as a (a.event + a.headline)}
-					<div class="alert-row" style="--row-color: {alertColorFor(a.severity)}">
-						<div class="alert-row-head">
+					<button
+						class="alert-row"
+						type="button"
+						style="--row-color: {alertColorFor(a.severity)}"
+						on:click|stopPropagation={() => openDetail(a)}
+						aria-label="{a.event}: show full details"
+					>
+						<span class="alert-row-head">
 							<span class="alert-row-event">{a.event}</span>
 							{#if a.endsText}<span class="alert-row-ends">til {a.endsText}</span>{/if}
-						</div>
-						{#if a.headline}<p class="alert-row-headline">{a.headline}</p>{/if}
-					</div>
+						</span>
+						{#if a.headline}<span class="alert-row-headline">{a.headline}</span>{/if}
+						<span class="alert-row-more">Full details ›</span>
+					</button>
 				{/each}
 				<button class="alert-panel-close" on:click|stopPropagation={closeAlerts} type="button">Close</button>
 			</div>
@@ -535,6 +562,56 @@
 		<slot />
 	</div>
 </div>
+
+<svelte:window on:keydown={handleDetailKeydown} />
+
+{#if detailAlert}
+	<div
+		class="alert-modal-backdrop"
+		role="presentation"
+		on:click|self={closeDetail}
+	>
+		<div
+			class="alert-modal"
+			role="dialog"
+			aria-modal="true"
+			aria-label={detailAlert.event}
+			style="--row-color: {alertColorFor(detailAlert.severity)}"
+		>
+			<div class="alert-modal-header">
+				<h2>{detailAlert.event}</h2>
+				<button class="alert-modal-x" type="button" on:click={closeDetail} aria-label="Close">✕</button>
+			</div>
+			<div class="alert-modal-body">
+				{#if detailAlert.headline}<p class="alert-modal-headline">{detailAlert.headline}</p>{/if}
+				<dl class="alert-modal-facts">
+					{#if detailAlert.severity && detailAlert.severity !== 'Unknown'}
+						<dt>Severity</dt><dd>{detailAlert.severity}</dd>
+					{/if}
+					{#if detailAlert.urgency && detailAlert.urgency !== 'Unknown'}
+						<dt>Urgency</dt><dd>{detailAlert.urgency}</dd>
+					{/if}
+					{#if detailAlert.certainty && detailAlert.certainty !== 'Unknown'}
+						<dt>Certainty</dt><dd>{detailAlert.certainty}</dd>
+					{/if}
+					{#if detailAlert.onsetText}<dt>Starts</dt><dd>{detailAlert.onsetText}</dd>{/if}
+					{#if detailAlert.endsFullText}<dt>Ends</dt><dd>{detailAlert.endsFullText}</dd>{/if}
+					{#if detailAlert.senderName}<dt>Issued by</dt><dd>{detailAlert.senderName}</dd>{/if}
+					{#if detailAlert.areaDesc}<dt>Areas</dt><dd>{detailAlert.areaDesc}</dd>{/if}
+				</dl>
+				{#if detailAlert.description}
+					<h3>Details</h3>
+					<p class="alert-modal-text">{detailAlert.description}</p>
+				{/if}
+				{#if detailAlert.instruction}
+					<h3>What to do</h3>
+					<p class="alert-modal-text">{detailAlert.instruction}</p>
+				{/if}
+			</div>
+			<button class="alert-panel-close" type="button" on:click={closeDetail}>Close</button>
+		</div>
+	</div>
+{/if}
 
 <style>
 	.widget {
@@ -648,8 +725,29 @@
 	}
 
 	.alert-row {
-		padding: 0.55rem 0 0.6rem 0.7rem;
+		display: block;
+		width: 100%;
+		background: none;
+		border: 0;
 		border-left: 3px solid var(--row-color);
+		padding: 0.55rem 0 0.6rem 0.7rem;
+		font-family: inherit;
+		text-align: left;
+		color: inherit;
+		cursor: pointer;
+	}
+
+	.alert-row:hover,
+	.alert-row:focus-visible {
+		background: color-mix(in srgb, var(--row-color) 10%, transparent);
+	}
+
+	.alert-row-more {
+		display: block;
+		margin-top: 0.3rem;
+		font-size: 0.7rem;
+		font-weight: 600;
+		color: var(--row-color);
 	}
 
 	.alert-row + .alert-row {
@@ -675,10 +773,112 @@
 	}
 
 	.alert-row-headline {
+		display: block;
 		margin: 0.3rem 0 0;
 		font-size: 0.75rem;
 		line-height: 1.45;
 		color: var(--text-secondary);
+	}
+
+	.alert-modal-backdrop {
+		position: fixed;
+		inset: 0;
+		z-index: 9999;
+		display: flex;
+		align-items: center;
+		justify-content: center;
+		padding: 1rem;
+		background: var(--overlay);
+		backdrop-filter: blur(4px);
+	}
+
+	.alert-modal {
+		display: flex;
+		flex-direction: column;
+		width: 100%;
+		max-width: 560px;
+		max-height: 85vh;
+		background: var(--surface);
+		border: 3px solid var(--row-color);
+		box-shadow: 0 12px 28px var(--shadow, rgba(0, 0, 0, 0.35));
+		padding: 1rem 1.25rem 0.75rem;
+		text-align: left;
+	}
+
+	.alert-modal-header {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 1rem;
+	}
+
+	.alert-modal-header h2 {
+		margin: 0;
+		font-size: 1.1rem;
+		color: var(--row-color);
+	}
+
+	.alert-modal-x {
+		background: none;
+		border: 0;
+		color: var(--text-secondary);
+		font-size: 1rem;
+		min-width: 40px;
+		min-height: 40px;
+		cursor: pointer;
+	}
+
+	.alert-modal-body {
+		overflow-y: auto;
+		font-size: 0.8125rem;
+		line-height: 1.5;
+		color: var(--text-secondary);
+	}
+
+	.alert-modal-body h3 {
+		margin: 1rem 0 0.25rem;
+		font-size: 0.75rem;
+		text-transform: uppercase;
+		letter-spacing: 0.05em;
+		color: var(--text-primary);
+	}
+
+	.alert-modal-headline {
+		margin: 0 0 0.75rem;
+		color: var(--text-primary);
+	}
+
+	.alert-modal-facts {
+		display: grid;
+		grid-template-columns: max-content 1fr;
+		gap: 0.2rem 0.9rem;
+		margin: 0;
+	}
+
+	.alert-modal-facts dt {
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	.alert-modal-facts dd {
+		margin: 0;
+	}
+
+	.alert-modal-text {
+		margin: 0;
+		white-space: pre-line;
+	}
+
+	@media (max-width: 640px) {
+		.alert-modal-backdrop {
+			padding: 0;
+			align-items: flex-end;
+		}
+
+		.alert-modal {
+			max-width: 100%;
+			max-height: 92vh;
+		}
 	}
 
 	.alert-panel-close {

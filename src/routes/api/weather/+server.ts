@@ -79,6 +79,13 @@ interface WeatherAlert {
   severity: string;
   headline: string;
   ends: number | null; // unix seconds, from `ends` falling back to `expires`
+  description: string; // full NWS narrative
+  instruction: string; // what to do (may be empty)
+  areaDesc: string; // affected areas
+  senderName: string; // issuing NWS office
+  onset: number | null; // unix seconds, from `onset` falling back to `effective`
+  urgency: string;
+  certainty: string;
 }
 
 async function fetchNwsAlerts(lat: string, lon: string): Promise<WeatherAlert[]> {
@@ -96,11 +103,19 @@ async function fetchNwsAlerts(lat: string, lon: string): Promise<WeatherAlert[]>
       .map((f) => {
         const p = f.properties || {};
         const ends = p.ends || p.expires || null;
+        const onset = p.onset || p.effective || null;
         return {
           event: p.event || 'Weather Alert',
           severity: p.severity || 'Unknown',
           headline: p.headline || '',
-          ends: ends ? Math.floor(new Date(ends).getTime() / 1000) : null
+          ends: ends ? Math.floor(new Date(ends).getTime() / 1000) : null,
+          description: p.description || '',
+          instruction: p.instruction || '',
+          areaDesc: p.areaDesc || '',
+          senderName: p.senderName || '',
+          onset: onset ? Math.floor(new Date(onset).getTime() / 1000) : null,
+          urgency: p.urgency || '',
+          certainty: p.certainty || ''
         };
       })
       .sort((a, b) => (NWS_SEVERITY_RANK[b.severity] || 0) - (NWS_SEVERITY_RANK[a.severity] || 0));

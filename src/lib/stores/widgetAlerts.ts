@@ -28,6 +28,19 @@ export interface WidgetAlert {
 	 * frame just renders the string.
 	 */
 	endsText: string;
+	/** Full NWS narrative, shown in the detail modal. May be ''. */
+	description: string;
+	/** What to do ("Move to higher ground"). May be ''. */
+	instruction: string;
+	/** Affected areas, e.g. "Carver; Hennepin". May be ''. */
+	areaDesc: string;
+	/** Issuing office, e.g. "NWS Twin Cities/Chanhassen MN". */
+	senderName: string;
+	/** Pre-formatted start / end date-times in the widget's timezone, or ''. */
+	onsetText: string;
+	endsFullText: string;
+	urgency: string;
+	certainty: string;
 }
 
 /**
@@ -60,7 +73,9 @@ export function setWidgetAlerts(id: string, alerts: WidgetAlert[]) {
 				(p, i) =>
 					p.event === alerts[i].event &&
 					p.severity === alerts[i].severity &&
-					p.endsText === alerts[i].endsText
+					p.endsText === alerts[i].endsText &&
+					p.description === alerts[i].description &&
+					p.instruction === alerts[i].instruction
 			)
 		) {
 			return m;
