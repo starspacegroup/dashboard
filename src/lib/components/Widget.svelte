@@ -45,6 +45,23 @@
 		alertsOpen = false;
 	}
 
+	// Move the modal to <body>: inside the grid it sits in the widget's stacking
+	// context, so neighbouring widgets paint over it.
+	function portal(node: HTMLElement) {
+		document.body.appendChild(node);
+		return { destroy: () => node.remove() };
+	}
+
+	// NWS text is hard-wrapped at ~66 columns. Keep blank-line paragraph breaks
+	// and bullets, join the wrapped lines so it reflows to the modal width.
+	function reflow(text: string): string {
+		return text
+			.split(/\n{2,}/)
+			.map((para) => para.replace(/\s*\n\s*/g, ' ').trim())
+			.filter(Boolean)
+			.join('\n\n');
+	}
+
 	function closeDetail() {
 		detailAlert = null;
 	}
@@ -568,6 +585,7 @@
 {#if detailAlert}
 	<div
 		class="alert-modal-backdrop"
+		use:portal
 		role="presentation"
 		on:click|self={closeDetail}
 	>
@@ -601,11 +619,11 @@
 				</dl>
 				{#if detailAlert.description}
 					<h3>Details</h3>
-					<p class="alert-modal-text">{detailAlert.description}</p>
+					<p class="alert-modal-text">{reflow(detailAlert.description)}</p>
 				{/if}
 				{#if detailAlert.instruction}
 					<h3>What to do</h3>
-					<p class="alert-modal-text">{detailAlert.instruction}</p>
+					<p class="alert-modal-text">{reflow(detailAlert.instruction)}</p>
 				{/if}
 			</div>
 			<button class="alert-panel-close" type="button" on:click={closeDetail}>Close</button>
@@ -783,7 +801,7 @@
 	.alert-modal-backdrop {
 		position: fixed;
 		inset: 0;
-		z-index: 9999;
+		z-index: 10000;
 		display: flex;
 		align-items: center;
 		justify-content: center;
@@ -867,6 +885,7 @@
 	.alert-modal-text {
 		margin: 0;
 		white-space: pre-line;
+		overflow-wrap: anywhere;
 	}
 
 	@media (max-width: 640px) {
