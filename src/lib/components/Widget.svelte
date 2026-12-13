@@ -66,8 +66,19 @@
 		detailAlert = null;
 	}
 
+	// Capture phase on window, so it runs before the layout's global Esc handler
+	// (which opens the command palette) and can swallow the key: the first Esc
+	// closes the modal, only a second one reaches the palette.
 	function handleDetailKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && detailAlert) closeDetail();
+		if (event.key !== 'Escape' || !detailAlert) return;
+		event.preventDefault();
+		event.stopPropagation();
+		closeDetail();
+	}
+
+	$: if (typeof window !== 'undefined') {
+		if (detailAlert) window.addEventListener('keydown', handleDetailKeydown, true);
+		else window.removeEventListener('keydown', handleDetailKeydown, true);
 	}
 
 	// The alert can expire while its modal is open.
@@ -103,6 +114,7 @@
 	$: if (!alerts.length && alertsOpen) alertsOpen = false;
 
 	onDestroy(() => {
+		if (typeof window !== 'undefined') window.removeEventListener('keydown', handleDetailKeydown, true);
 		if (typeof document !== 'undefined') {
 			document.removeEventListener('pointerdown', handleDocumentPointer);
 			document.removeEventListener('keydown', handleAlertKeydown);
@@ -579,8 +591,6 @@
 		<slot />
 	</div>
 </div>
-
-<svelte:window on:keydown={handleDetailKeydown} />
 
 {#if detailAlert}
 	<div
