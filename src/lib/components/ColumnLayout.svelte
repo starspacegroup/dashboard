@@ -309,6 +309,8 @@
 									<svelte:component this={widgetComponents.SpotifyWidget} {widget} />
 								{:else if widget.type === 'internet-health'}
 									<svelte:component this={widgetComponents.InternetHealthWidget} {widget} />
+								{:else if widget.type === 'spacetime-clock'}
+									<svelte:component this={widgetComponents.SpacetimeClockWidget} {widget} />
 								{/if}
 							</Widget>
 						</div>

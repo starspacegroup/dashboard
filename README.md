@@ -29,6 +29,10 @@ Pages.
 - 📊 **Google Analytics Widget**: Connect a GA4 property for realtime and
   historical traffic (needs `GA_OAUTH_CLIENT_ID`/`GA_OAUTH_CLIENT_SECRET`)
 - 🪙 **Crypto Widget**: Spot price and chart for any CoinGecko-listed coin
+- 🕰️ **Spacetime Clock Widget**: The [Spacetime Clock](https://clock.starspace.group)
+  rings for your dashboard location — how far round the year and the day you
+  are — with local and UTC time and sunrise/sunset. No account or connection;
+  it follows the location in Settings.
 - 🤖 **Copilot Usage**: Copilot engagement metrics for your organizations
 - ☁️ **Cross-Device Sync**: Widget layout, location, and connections sync
   across browsers/devices for the same logged-in user (Cloudflare KV)

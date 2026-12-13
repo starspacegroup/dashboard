@@ -14,6 +14,7 @@
 	import NebulaKitWidget from '$lib/components/NebulaKitWidget.svelte';
 	import SpotifyWidget from '$lib/components/SpotifyWidget.svelte';
 	import InternetHealthWidget from '$lib/components/InternetHealthWidget.svelte';
+	import SpacetimeClockWidget from '$lib/components/SpacetimeClockWidget.svelte';
 	import ColumnLayout from '$lib/components/ColumnLayout.svelte';
 	import { widgets, sections } from '$lib/stores/widgets';
 	import { startSync } from '$lib/stores/sync';
@@ -40,7 +41,8 @@
 		CloudflareWidget,
 		NebulaKitWidget,
 		SpotifyWidget,
-		InternetHealthWidget
+		InternetHealthWidget,
+		SpacetimeClockWidget
 	};
 
 	let isWidgetPickerOpen = false;

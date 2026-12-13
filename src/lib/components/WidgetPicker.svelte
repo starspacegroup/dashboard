@@ -107,6 +107,12 @@
 			title: 'Internet Health',
 			description: 'Global outages and protocol adoption from Cloudflare Radar',
 			icon: '🌐'
+		},
+		{
+			type: 'spacetime-clock',
+			title: 'Spacetime Clock',
+			description: 'How far round the year and the day you are, with local and UTC time',
+			icon: '🕰️'
 		}
 	];
 

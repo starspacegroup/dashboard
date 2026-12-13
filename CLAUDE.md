@@ -131,6 +131,17 @@ rather than silently emptying the list.
     4. Free zones cap `httpRequestsAdaptiveGroups` at a **1-day** range; `fetchZoneBreakdown` retries with a 24h window and returns `windowDays` so the client can say so.
   - Verify query changes against the live schema before shipping — the datasets are introspectable (`{ __schema { types { name } } }`, `AccountKvStorageAdaptiveGroupsDimensions`, …).
 
+### Spacetime Clock widget
+`SpacetimeClockWidget.svelte` draws the two rings of <https://clock.starspace.group> for the widget's own
+`config.location` or the dashboard location, entirely client-side (no API route, no connection, nothing synced
+beyond the usual widget config). The maths is in `utils/spacetimeClock.ts` (ring angles, daylight arc) on top of
+`utils/solar.ts` (sunrise/sunset, a port of SunCalc's algorithm); both have tests. Angles use the website's
+conventions — 0 at the top, clockwise, scale 0–359; the date ring starts at the hemisphere's summer solstice,
+the time ring at the last solar noon — so the numbers match the site, and the 172° / 305.86° style readouts
+keep the same decimals. The timezone comes from `tz-lookup` (the saved dashboard location has none). Season
+and daylight colours are fixed custom properties on the widget root (data colours, like chart series); the
+rest follows the theme.
+
 ### Cross-Instance Sync
 - `src/lib/stores/sync.ts` - Snapshots a fixed set of localStorage keys (widgets, sections, layouts, location, analytics connection, Cloudflare connection) and persists them to KV via `/api/dashboard-state`, keyed by the logged-in user
 - Connection secrets (GA refresh token in `dashboard-analytics-connection`, Cloudflare API tokens in `dashboard-cloudflare-credentials`, NebulaKit stats tokens in `dashboard-nebulakit-sites`) live client-side and ride the same sync channel, so a connection made on one device follows the user everywhere. New connection stores must be added to `SYNCED_KEYS` and reloaded in both `applySnapshot` and `clearLocalState`.

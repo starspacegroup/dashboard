@@ -951,6 +951,7 @@ const DEV_WIDGETS = [
 	{ id: 'dev-calendar', type: 'calendar', title: 'Calendar', section: 1, order: 1, size: { width: 300, height: 300 } },
 	{ id: 'dev-crypto', type: 'crypto', title: 'Bitcoin', section: 1, order: 2, size: { width: 300, height: 300 }, config: { crypto: { coinId: 'bitcoin', vsCurrency: 'usd', days: 7 } } },
 	{ id: 'dev-spotify', type: 'spotify', title: 'Spotify', section: 1, order: 3, size: { width: 300, height: 140 } },
+	{ id: 'dev-spacetime-clock', type: 'spacetime-clock', title: 'Spacetime Clock', section: 1, order: 4, size: { width: 300, height: 300 }, config: { location: LEWISTON } },
 
 	{
 		id: 'dev-analytics',
