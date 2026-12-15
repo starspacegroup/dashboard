@@ -136,16 +136,14 @@
 	}
 
 	header {
-		background-color: var(--surface);
+		background: transparent;
 		padding: 0.25rem 1rem;
 		display: flex;
 		justify-content: flex-start;
 		align-items: center;
-		border-bottom: 2px solid var(--primary-color);
 		position: sticky;
 		top: 0;
 		z-index: 100;
-		box-shadow: 0 2px 0 var(--shadow);
 	}
 
 	nav {

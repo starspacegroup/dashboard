@@ -76,8 +76,8 @@
 	// than fixed breakpoints, so a 6-column dashboard steps down 6→5→4… as the
 	// window narrows. Nothing is saved — widening again restores the layout.
 	const MIN_COLUMN_WIDTH = 320;
-	// Matches the .dashboard-layout gap (1.5rem) closely enough for the fit
-	const GRID_GAP = 24;
+	// Matches the .dashboard-layout gap (1rem) closely enough for the fit
+	const GRID_GAP = 16;
 	let layoutWidth = 0;
 	$: fitColumns = layoutWidth > 0
 		? Math.max(1, Math.min($gridColumns, Math.floor((layoutWidth + GRID_GAP) / (MIN_COLUMN_WIDTH + GRID_GAP))))
@@ -325,11 +325,11 @@
 	.dashboard-layout {
 		display: grid;
 		grid-template-columns: repeat(var(--grid-columns, 4), minmax(0, 1fr));
-		gap: 1.5rem;
+		gap: 1rem;
 		width: 100%;
 		max-width: 100vw;
 		height: 100%;
-		padding: 1.5rem;
+		padding: 1rem;
 		overflow-y: auto;
 		overflow-x: hidden;
 		position: relative;
@@ -482,10 +482,10 @@
 	}
 
 	.section-content {
-		padding: 0.5rem;
+		padding: 0.25rem;
 		display: flex;
 		flex-direction: column;
-		gap: 1rem;
+		gap: 0.75rem;
 		position: relative;
 	}
 	
