@@ -24,26 +24,12 @@
 	// An alert repaints the whole header title; its signal outranks the tint.
 	$: tintTitle = !topAlert;
 
-	// Tap-out detail panel. `title` tooltips don't exist on touch, and the
-	// header text truncates hard on a phone, so the full headline (and alerts
-	// 2..N, which have no other surface at all) live here.
-	let alertsOpen = false;
+	// The header badge opens a modal with every active alert in full: the
+	// header text truncates on a phone and alerts 2..N have no other surface.
+	let detailOpen = false;
 
-	function toggleAlerts() {
-		alertsOpen = !alertsOpen;
-	}
-
-	function closeAlerts() {
-		alertsOpen = false;
-	}
-
-	// Full-detail modal for one alert. The panel row is a summary; the NWS
-	// narrative, instructions and affected areas are too long for it.
-	let detailAlert: WidgetAlert | null = null;
-
-	function openDetail(a: WidgetAlert) {
-		detailAlert = a;
-		alertsOpen = false;
+	function openDetail() {
+		detailOpen = true;
 	}
 
 	// Move the modal to <body>: inside the grid it sits in the widget's stacking
@@ -64,62 +50,29 @@
 	}
 
 	function closeDetail() {
-		detailAlert = null;
+		detailOpen = false;
 	}
 
 	// Capture phase on window, so it runs before the layout's global Esc handler
 	// (which opens the command palette) and can swallow the key: the first Esc
 	// closes the modal, only a second one reaches the palette.
 	function handleDetailKeydown(event: KeyboardEvent) {
-		if (event.key !== 'Escape' || !detailAlert) return;
+		if (event.key !== 'Escape' || !detailOpen) return;
 		event.preventDefault();
 		event.stopPropagation();
 		closeDetail();
 	}
 
 	$: if (typeof window !== 'undefined') {
-		if (detailAlert) window.addEventListener('keydown', handleDetailKeydown, true);
+		if (detailOpen) window.addEventListener('keydown', handleDetailKeydown, true);
 		else window.removeEventListener('keydown', handleDetailKeydown, true);
 	}
 
 	// The alert can expire while its modal is open.
-	$: if (detailAlert && !alerts.length) detailAlert = null;
-
-	function handleAlertKeydown(event: KeyboardEvent) {
-		if (event.key === 'Escape' && alertsOpen) {
-			alertsOpen = false;
-			event.stopPropagation();
-		}
-	}
-
-	// Any tap outside the panel dismisses it. Registered only while open so we
-	// aren't holding a document listener per widget for the common no-alert case.
-	function handleDocumentPointer(event: PointerEvent) {
-		const target = event.target as HTMLElement | null;
-		if (target?.closest(`[data-alert-scope="${widget.id}"]`)) return;
-		alertsOpen = false;
-	}
-
-	$: if (typeof document !== 'undefined') {
-		if (alertsOpen) {
-			document.addEventListener('pointerdown', handleDocumentPointer);
-			document.addEventListener('keydown', handleAlertKeydown);
-		} else {
-			document.removeEventListener('pointerdown', handleDocumentPointer);
-			document.removeEventListener('keydown', handleAlertKeydown);
-		}
-	}
-
-	// Alerts can clear themselves out from under an open panel (expired, or the
-	// widget's location changed) — don't strand it open over nothing.
-	$: if (!alerts.length && alertsOpen) alertsOpen = false;
+	$: if (detailOpen && !alerts.length) detailOpen = false;
 
 	onDestroy(() => {
 		if (typeof window !== 'undefined') window.removeEventListener('keydown', handleDetailKeydown, true);
-		if (typeof document !== 'undefined') {
-			document.removeEventListener('pointerdown', handleDocumentPointer);
-			document.removeEventListener('keydown', handleAlertKeydown);
-		}
 	});
 
 	const dispatch = createEventDispatcher();
@@ -509,7 +462,6 @@
 	class:dragging={isDragging}
 	class:collapsed={widget.collapsed}
 	class:has-alert={!!topAlert}
-	class:alert-open={alertsOpen}
 	style={topAlert ? `--alert-color: ${alertColor}` : ''}
 >
 	<div class="widget-header">
@@ -520,8 +472,8 @@
 			<button
 				class="header-alert"
 				data-alert-scope={widget.id}
-				on:click|stopPropagation={toggleAlerts}
-				aria-expanded={alertsOpen}
+				on:click|stopPropagation={openDetail}
+				aria-haspopup="dialog"
 				aria-label="{alerts.length} active weather {alerts.length === 1
 					? 'alert'
 					: 'alerts'}: {topAlert.event}. Show details."
@@ -564,36 +516,13 @@
 				▼
 			</button>
 		</div>
-		<!-- Anchored to the header, not the widget: `top: 100%` on the widget
-		     dropped the panel below the whole (tall) widget body. -->
-		{#if alertsOpen && alerts.length}
-			<div class="alert-panel" data-alert-scope={widget.id} role="group" aria-label="Active weather alerts">
-				{#each alerts as a (a.event + a.headline)}
-					<button
-						class="alert-row"
-						type="button"
-						style="--row-color: {alertColorFor(a.severity)}"
-						on:click|stopPropagation={() => openDetail(a)}
-						aria-label="{a.event}: show full details"
-					>
-						<span class="alert-row-head">
-							<AlertIcon event={a.event} /><span class="alert-row-event">{a.event}</span>
-							{#if a.endsText}<span class="alert-row-ends">til {a.endsText}</span>{/if}
-						</span>
-						{#if a.headline}<span class="alert-row-headline">{a.headline}</span>{/if}
-						<span class="alert-row-more">Full details ›</span>
-					</button>
-				{/each}
-				<button class="alert-panel-close" on:click|stopPropagation={closeAlerts} type="button">Close</button>
-			</div>
-		{/if}
 	</div>
 	<div class="widget-content" class:collapsed={widget.collapsed}>
 		<slot />
 	</div>
 </div>
 
-{#if detailAlert}
+{#if detailOpen}
 	<div
 		class="alert-modal-backdrop"
 		use:portal
@@ -604,9 +533,12 @@
 			class="alert-modal"
 			role="dialog"
 			aria-modal="true"
-			aria-label={detailAlert.event}
-			style="--row-color: {alertColorFor(detailAlert.severity)}"
+			aria-label="Active weather alerts"
+			style="--row-color: {alertColorFor(alerts[0].severity)}; --alert-color: {alertColorFor(alerts[0].severity)}"
 		>
+			<div class="alert-modal-scroll">
+			{#each alerts as detailAlert (detailAlert.event + detailAlert.headline)}
+			<section class="alert-modal-item" style="--row-color: {alertColorFor(detailAlert.severity)}">
 			<div class="alert-modal-header">
 				<h2>{detailAlert.event}</h2>
 				<button class="alert-modal-x" type="button" on:click={closeDetail} aria-label="Close">✕</button>
@@ -636,6 +568,9 @@
 					<h3>What to do</h3>
 					<p class="alert-modal-text">{reflow(detailAlert.instruction)}</p>
 				{/if}
+			</div>
+			</section>
+			{/each}
 			</div>
 			<button class="alert-panel-close" type="button" on:click={closeDetail}>Close</button>
 		</div>
@@ -682,12 +617,6 @@
 		border-color: var(--alert-color);
 	}
 
-	/* Lift the whole widget while its panel is open so the dropdown isn't
-	   painted under a neighbouring widget. */
-	.widget.alert-open {
-		z-index: 30;
-	}
-
 	.widget.has-alert .widget-header {
 		background: color-mix(in srgb, var(--alert-color) 14%, var(--surface));
 		border-bottom-color: var(--alert-color);
@@ -729,86 +658,15 @@
 		border-color: color-mix(in srgb, var(--alert-color) 50%, transparent);
 	}
 
-	.header-alert[aria-expanded='true'] {
-		background: color-mix(in srgb, var(--alert-color) 22%, transparent);
-		border-color: var(--alert-color);
-	}
 
-	.alert-panel {
-		position: absolute;
-		z-index: 20;
-		top: 100%;
-		left: 0;
-		right: 0;
-		/* top:100% lands on the header's padding box, i.e. above its 3px
-		   border-bottom — clear it so the panel sits under the rule, not on it. */
-		margin-top: 3px;
-		max-height: 60vh;
-		overflow-y: auto;
-		background: var(--surface);
-		border: 3px solid var(--alert-color);
-		border-top-width: 0;
-		padding: 0.75rem 1rem 0.5rem;
-		box-shadow: 0 12px 28px var(--shadow, rgba(0, 0, 0, 0.35));
-		text-align: left;
-	}
 
-	.alert-row {
-		display: block;
-		width: 100%;
-		background: none;
-		border: 0;
-		border-left: 3px solid var(--row-color);
-		padding: 0.55rem 0 0.6rem 0.7rem;
-		font-family: inherit;
-		text-align: left;
-		color: inherit;
-		cursor: pointer;
-	}
 
-	.alert-row:hover,
-	.alert-row:focus-visible {
-		background: color-mix(in srgb, var(--row-color) 10%, transparent);
-	}
 
-	.alert-row-more {
-		display: block;
-		margin-top: 0.3rem;
-		font-size: 0.7rem;
-		font-weight: 600;
-		color: var(--row-color);
-	}
 
-	.alert-row + .alert-row {
-		border-top: 1px solid var(--border);
-	}
 
-	.alert-row-head {
-		display: flex;
-		align-items: center;
-		color: var(--row-color);
-		flex-wrap: wrap;
-		gap: 0.5rem;
-	}
 
-	.alert-row-event {
-		font-size: 0.8125rem;
-		font-weight: 700;
-		color: var(--row-color);
-	}
 
-	.alert-row-ends {
-		font-size: 0.75rem;
-		color: var(--text-secondary);
-	}
 
-	.alert-row-headline {
-		display: block;
-		margin: 0.3rem 0 0;
-		font-size: 0.75rem;
-		line-height: 1.45;
-		color: var(--text-secondary);
-	}
 
 	.alert-modal-backdrop {
 		position: fixed;
@@ -858,8 +716,23 @@
 		cursor: pointer;
 	}
 
-	.alert-modal-body {
+	.alert-modal-scroll {
 		overflow-y: auto;
+		min-height: 0;
+	}
+
+	.alert-modal-item + .alert-modal-item {
+		margin-top: 1rem;
+		padding-top: 0.75rem;
+		border-top: 1px solid var(--border);
+	}
+
+	.alert-modal-item {
+		border-left: 3px solid var(--row-color);
+		padding-left: 0.75rem;
+	}
+
+	.alert-modal-body {
 		font-size: 0.8125rem;
 		line-height: 1.5;
 		color: var(--text-secondary);
