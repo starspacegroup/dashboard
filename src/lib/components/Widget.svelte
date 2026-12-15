@@ -5,6 +5,7 @@
 	import type { LiveTitle } from '$lib/stores/liveTitles';
 	import { widgetAlerts, alertColorFor, type WidgetAlert } from '$lib/stores/widgetAlerts';
 	import { createEventDispatcher, onDestroy } from 'svelte';
+	import AlertIcon from './AlertIcon.svelte';
 
 	export let widget: Widget;
 	export let onSettingsClick: (() => void) | undefined = undefined;
@@ -526,7 +527,7 @@
 					: 'alerts'}: {topAlert.event}. Show details."
 				type="button"
 			>
-				<span aria-hidden="true">⚠</span>
+				<AlertIcon event={topAlert.event} />
 				<span class="header-alert-event">{topAlert.event}</span>
 				{#if alerts.length > 1}<span class="header-alert-more">+{alerts.length - 1}</span>{/if}
 				<!-- Narrow screens: the event name truncates to noise ("Air…"), so
@@ -576,7 +577,7 @@
 						aria-label="{a.event}: show full details"
 					>
 						<span class="alert-row-head">
-							<span class="alert-row-event">{a.event}</span>
+							<AlertIcon event={a.event} /><span class="alert-row-event">{a.event}</span>
 							{#if a.endsText}<span class="alert-row-ends">til {a.endsText}</span>{/if}
 						</span>
 						{#if a.headline}<span class="alert-row-headline">{a.headline}</span>{/if}
@@ -784,7 +785,8 @@
 
 	.alert-row-head {
 		display: flex;
-		align-items: baseline;
+		align-items: center;
+		color: var(--row-color);
 		flex-wrap: wrap;
 		gap: 0.5rem;
 	}
