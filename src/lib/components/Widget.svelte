@@ -684,12 +684,12 @@
 		display: flex;
 		flex-direction: column;
 		width: 100%;
-		max-width: 560px;
-		max-height: 85vh;
+		max-width: 820px;
+		max-height: 90vh;
 		background: var(--surface);
 		border: 3px solid var(--row-color);
 		box-shadow: 0 12px 28px var(--shadow, rgba(0, 0, 0, 0.35));
-		padding: 1rem 1.25rem 0.75rem;
+		padding: 1.5rem 1.75rem 1rem;
 		text-align: left;
 	}
 
@@ -702,7 +702,7 @@
 
 	.alert-modal-header h2 {
 		margin: 0;
-		font-size: 1.1rem;
+		font-size: 1.5rem;
 		color: var(--row-color);
 	}
 
@@ -710,9 +710,9 @@
 		background: none;
 		border: 0;
 		color: var(--text-secondary);
-		font-size: 1rem;
-		min-width: 40px;
-		min-height: 40px;
+		font-size: 1.25rem;
+		min-width: 44px;
+		min-height: 44px;
 		cursor: pointer;
 	}
 
@@ -733,14 +733,14 @@
 	}
 
 	.alert-modal-body {
-		font-size: 0.8125rem;
-		line-height: 1.5;
+		font-size: 1.0625rem;
+		line-height: 1.6;
 		color: var(--text-secondary);
 	}
 
 	.alert-modal-body h3 {
-		margin: 1rem 0 0.25rem;
-		font-size: 0.75rem;
+		margin: 1.25rem 0 0.35rem;
+		font-size: 0.9rem;
 		text-transform: uppercase;
 		letter-spacing: 0.05em;
 		color: var(--text-primary);
@@ -754,7 +754,7 @@
 	.alert-modal-facts {
 		display: grid;
 		grid-template-columns: max-content 1fr;
-		gap: 0.2rem 0.9rem;
+		gap: 0.3rem 1.1rem;
 		margin: 0;
 	}
 
@@ -790,12 +790,12 @@
 		width: 100%;
 		margin-top: 0.5rem;
 		padding: 0.6rem;
-		min-height: 40px;
+		min-height: 48px;
 		background: none;
 		border: 1px solid var(--border);
 		color: var(--text-secondary);
 		font-family: inherit;
-		font-size: 0.75rem;
+		font-size: 0.9rem;
 		font-weight: 600;
 		letter-spacing: 0.03em;
 		cursor: pointer;
