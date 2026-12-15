@@ -583,11 +583,11 @@
 		max-width: 100%;
 		min-width: 0;
 		background-color: var(--surface);
-		border: 3px solid var(--border);
-		border-radius: 0;
-		box-shadow: none;
+		border: 0;
+		border-radius: 0.875rem;
+		box-shadow: 0 1px 2px var(--shadow), 0 6px 20px var(--shadow);
 		overflow: visible;
-		transition: border-color var(--transition-fast) var(--ease-out),
+		transition: box-shadow var(--transition-fast) var(--ease-out),
 					transform var(--transition-fast) var(--ease-out);
 		margin-bottom: 1.5rem;
 		position: relative;
@@ -597,9 +597,9 @@
 	.widget::before {
 		content: '';
 		position: absolute;
-		top: -3px;
-		left: -3px;
-		right: -3px;
+		top: 0;
+		left: 0;
+		right: 0;
 		height: 6px;
 		background: var(--primary-color);
 		opacity: 0;
@@ -614,12 +614,11 @@
 	/* Active weather alert: the frame carries the severity colour so it reads
 	   from across the room and survives collapsing. */
 	.widget.has-alert {
-		border-color: var(--alert-color);
+		box-shadow: 0 0 0 2px var(--alert-color), 0 6px 20px var(--shadow);
 	}
 
 	.widget.has-alert .widget-header {
 		background: color-mix(in srgb, var(--alert-color) 14%, var(--surface));
-		border-bottom-color: var(--alert-color);
 	}
 
 	.widget.has-alert .widget-header h3 {
@@ -628,7 +627,8 @@
 
 	/* Dragging owns the border (dashed + primary); don't fight it. */
 	.widget.has-alert.dragging {
-		border-color: var(--primary-color);
+		box-shadow: none;
+		outline-color: var(--primary-color);
 	}
 
 	.header-alert {
@@ -852,9 +852,6 @@
 	   The steady signals do the job on their own and survive collapsing, which
 	   was the point: the severity-coloured border and title, the tinted header,
 	   and the ⚠ badge. A static glow gives it depth without moving. */
-	.widget.has-alert {
-		box-shadow: 0 0 10px 1px color-mix(in srgb, var(--alert-color) 20%, transparent);
-	}
 
 	.widget.dragging {
 		opacity: 0.3;
@@ -866,8 +863,8 @@
 		pointer-events: none;
 		position: relative;
 		overflow: visible;
-		border-style: dashed;
-		border-color: var(--primary-color);
+		outline: 2px dashed var(--primary-color);
+		outline-offset: -2px;
 	}
 
 	/* A column can be as narrow as ~230px, and the drag handle plus up to three
@@ -876,7 +873,8 @@
 	   beside the controls, the button cluster drops to a second row instead of
 	   being pushed out of the card. Widgets with room stay on one row. */
 	.widget-header {
-		background: var(--surface);
+		background: transparent;
+		border-radius: 0.875rem 0.875rem 0 0;
 		position: relative; /* anchors the alert panel directly beneath the header */
 		padding: 1rem 0.75rem;
 		display: flex;
@@ -885,7 +883,6 @@
 		align-items: center;
 		user-select: none;
 		gap: 0.5rem;
-		border-bottom: 3px solid var(--border);
 	}
 
 	.widget-header h3 {
