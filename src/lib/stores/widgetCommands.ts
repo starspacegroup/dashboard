@@ -58,7 +58,7 @@ export function widgetCommands(list: Widget[], go: (id: string) => void, live: (
 		});
 }
 
-/** Scroll a widget into view, focus it, and flash it so the eye finds it. Sends you to the dashboard first when you are on another page. */
+/** Open a collapsed widget, scroll it into view, focus it, and flash it so the eye finds it. Sends you to the dashboard first when you are on another page. */
 export async function goToWidget(widgetId: string): Promise<boolean> {
 	if (!browser) return false;
 	const find = () => document.getElementById(`widget-${widgetId}`);
@@ -71,6 +71,11 @@ export async function goToWidget(widgetId: string): Promise<boolean> {
 		}
 	}
 	if (!el) return false;
+	// A collapsed widget opens first, so you land on the widget itself and not only on its title bar.
+	if (get(widgets).find((w) => w.id === widgetId)?.collapsed) {
+		widgets.toggleCollapse(widgetId);
+		await new Promise((r) => setTimeout(r, 80)); // let it grow before it is scrolled to the middle
+	}
 	const calm = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
 	el.scrollIntoView({ behavior: calm ? 'auto' : 'smooth', block: 'center' });
 	el.focus({ preventScroll: true });

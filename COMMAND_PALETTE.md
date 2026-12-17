@@ -30,7 +30,7 @@ These commands allow you to quickly search external services:
 
 Every widget on the dashboard has a command, **Go to widget: <title>**. Type part of the title or its kind
 (`weather`, `pull requests`, `crypto`) and press Enter: the page scrolls to the widget, focuses it and rings it
-for a moment. From another page it takes you back to the dashboard first. Commands are added, renamed and
+for a moment. A collapsed widget is expanded first. From another page it takes you back to the dashboard first. Commands are added, renamed and
 removed as widgets are added, renamed and removed (`src/lib/stores/widgetCommands.ts`, started from
 `+layout.svelte`). Live titles (price, temperature) are not used, only the saved title.
 
