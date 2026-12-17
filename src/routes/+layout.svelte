@@ -10,6 +10,7 @@
 	import UserDropdown from '$lib/components/UserDropdown.svelte';
 	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
 	import { weatherSettings } from '$lib/stores/weatherSettings';
+	import { syncWidgetCommands } from '$lib/stores/widgetCommands';
 	import { onMount } from 'svelte';
 
 	export let data;
@@ -35,8 +36,10 @@
 		}
 
 		window.addEventListener('keydown', handleGlobalKeyDown);
+		const stopWidgetCommands = syncWidgetCommands();
 
 		return () => {
+			stopWidgetCommands();
 			window.removeEventListener('keydown', handleGlobalKeyDown);
 		};
 	});

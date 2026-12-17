@@ -458,6 +458,8 @@
 
 <div
 	bind:this={dragElement}
+	id="widget-{widget.id}"
+	tabindex="-1"
 	class="widget"
 	class:dragging={isDragging}
 	class:collapsed={widget.collapsed}
@@ -578,6 +580,17 @@
 {/if}
 
 <style>
+	/* "Go to widget" in the command palette: a quiet ring that fades, so the eye finds the widget */
+	.widget:focus { outline: none; }
+	.widget:global(.widget-flash) { animation: widget-flash 1.8s ease-out; }
+	@keyframes widget-flash {
+		0%, 35% { box-shadow: 0 0 0 3px var(--primary-color), 0 6px 20px var(--shadow); }
+		100% { box-shadow: 0 1px 2px var(--shadow), 0 6px 20px var(--shadow); }
+	}
+	@media (prefers-reduced-motion: reduce) {
+		.widget:global(.widget-flash) { animation: none; box-shadow: 0 0 0 3px var(--primary-color), 0 6px 20px var(--shadow); }
+	}
+
 	.widget {
 		width: 100%;
 		max-width: 100%;
