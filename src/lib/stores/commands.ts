@@ -9,6 +9,8 @@ export interface Command {
   shortcut?: string;
   category: 'search' | 'theme' | 'navigation' | 'custom';
   execute: (query?: string) => void;
+  /** Wording that changes while the page runs (a live widget title). The palette asks when it opens and when you type, so the list never shows a stale name. */
+  resolve?: () => { name?: string; description?: string };
 }
 
 function createCommandsStore() {

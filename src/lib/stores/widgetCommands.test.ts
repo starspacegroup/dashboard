@@ -28,6 +28,16 @@ describe('widget commands', () => {
 		expect(c.name).toContain('Acme');
 	});
 
+	it('a widget is found by the title it shows on screen, not only the saved one', async () => {
+		const { widgetCommands, liveTitleText } = await import('./widgetCommands');
+		const live = (id: string) => liveTitleText(id === 'a' ? [{ text: 'LAS VEGAS - 38°F' }, { text: ' · 4:25 AM' }] : undefined);
+		const [c] = widgetCommands([w('a', 'weather', 'Weather', 0, 0)], () => {}, live);
+		expect(c.resolve!().name).toBe('Go to widget: LAS VEGAS - 38°F · 4:25 AM');
+		expect(c.resolve!().name!.toLowerCase()).toContain('las vegas');
+		const [d] = widgetCommands([w('b', 'weather', 'Weather', 0, 0)], () => {}, live);
+		expect(d.resolve!().name).toBe('Go to widget: Weather');
+	});
+
 	it('ids are unique even when two widgets share a title', async () => {
 		const { widgetCommands } = await import('./widgetCommands');
 		const cmds = widgetCommands([w('a', 'weather', 'Weather', 0, 0), w('b', 'weather', 'Weather', 0, 1)], () => {});

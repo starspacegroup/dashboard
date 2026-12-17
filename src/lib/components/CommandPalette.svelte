@@ -10,20 +10,27 @@
 	let searchQuery = '';
 	let selectedIndex = 0;
 	let filteredCommands: Command[] = [];
-	let allCommands: Command[] = [];
+	let allCommandsRaw: Command[] = [];
 
 	// Subscribe to commands store
 	const unsubscribe = commands.subscribe(cmds => {
-		allCommands = cmds;
+		allCommandsRaw = cmds;
 		filterCommands();
 	});
 
 	$: {
 		searchQuery;
+		isOpen;
 		filterCommands();
 	}
 
+	/** A command with live wording is asked for its current name and description. */
+	function live(cmd: Command): Command {
+		return cmd.resolve ? { ...cmd, ...cmd.resolve() } : cmd;
+	}
+
 	function filterCommands() {
+		const allCommands = allCommandsRaw.map(live);
 		if (!searchQuery.trim()) {
 			filteredCommands = allCommands;
 			selectedIndex = 0;

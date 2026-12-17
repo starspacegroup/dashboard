@@ -3,6 +3,7 @@ import { browser } from '$app/environment';
 import { goto } from '$app/navigation';
 import { commands, type Command } from './commands';
 import { widgets } from './widgets';
+import { liveTitles, type LiveTitle } from './liveTitles';
 import type { Widget } from '$lib/types/widget';
 
 /** Every widget on the page gets one palette command, so any widget can be reached from the keyboard. */
@@ -28,17 +29,33 @@ const kindWords: Record<Widget['type'], string> = {
 	'spacetime-clock': 'clock time'
 };
 
-/** The command list for a set of widgets, in the order they sit on the page. Pure: no DOM. */
-export function widgetCommands(list: Widget[], go: (id: string) => void): Command[] {
+/** The words a live title shows (segments joined), or '' */
+export function liveTitleText(t: LiveTitle | undefined): string {
+	if (!t) return '';
+	return (typeof t === 'string' ? t : t.map((seg) => seg.text).join('')).trim();
+}
+
+/**
+ * The command list for a set of widgets, in the order they sit on the page. Pure: no DOM.
+ * `live` gives a widget's display-only title (a place, a price, an account) as it is on screen now. Most widgets
+ * store only a placeholder as their saved title, so the live one is what you would type to find them.
+ */
+export function widgetCommands(list: Widget[], go: (id: string) => void, live: (id: string) => string = () => ''): Command[] {
 	return [...list]
 		.sort((a, b) => a.section - b.section || a.order - b.order)
-		.map((w) => ({
-			id: widgetCommandId(w.id),
-			name: `Go to widget: ${w.title}`,
-			description: `${kindWords[w.type] ?? w.type} · section ${w.section + 1}`,
-			category: 'navigation' as const,
-			execute: () => go(w.id)
-		}));
+		.map((w) => {
+			const wording = () => {
+				const shown = live(w.id) || w.title;
+				return { name: `Go to widget: ${shown}`, description: `${kindWords[w.type] ?? w.type} · ${w.title} · section ${w.section + 1}` };
+			};
+			return {
+				id: widgetCommandId(w.id),
+				...wording(),
+				category: 'navigation' as const,
+				execute: () => go(w.id),
+				resolve: wording
+			};
+		});
 }
 
 /** Scroll a widget into view, focus it, and flash it so the eye finds it. Sends you to the dashboard first when you are on another page. */
@@ -68,7 +85,7 @@ export async function goToWidget(widgetId: string): Promise<boolean> {
 export function syncWidgetCommands(): () => void {
 	let known = new Map<string, string>(); // command id -> name it was added with
 	const apply = (list: Widget[]) => {
-		const want = widgetCommands(list, (id) => void goToWidget(id));
+		const want = widgetCommands(list, (id) => void goToWidget(id), (id) => liveTitleText(get(liveTitles)[id]));
 		const wantIds = new Set(want.map((c) => c.id));
 		for (const id of known.keys()) if (!wantIds.has(id)) commands.removeCommand(id);
 		for (const c of want) {
