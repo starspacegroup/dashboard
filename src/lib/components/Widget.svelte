@@ -3,7 +3,7 @@
 	import { widgets, isDraggingAny } from '$lib/stores/widgets';
 	import { liveTitles } from '$lib/stores/liveTitles';
 	import type { LiveTitle } from '$lib/stores/liveTitles';
-	import { widgetAlerts, alertColorFor, type WidgetAlert } from '$lib/stores/widgetAlerts';
+	import { widgetAlerts, alertColorFor } from '$lib/stores/widgetAlerts';
 	import { createEventDispatcher, onDestroy } from 'svelte';
 	import AlertIcon from './AlertIcon.svelte';
 
