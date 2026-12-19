@@ -1164,6 +1164,7 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
+		flex-wrap: wrap;
 		gap: 0.5rem;
 	}
 	.account-pill {
@@ -1550,6 +1551,8 @@
 	/* ─── Limits: header chip + verdict + diagnostics ─── */
 	.limit-chip {
 		display: inline-flex;
+		white-space: nowrap;
+		flex-shrink: 0;
 		align-items: center;
 		gap: 0.25rem;
 		padding: 0.2rem 0.5rem;
