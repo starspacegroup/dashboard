@@ -303,6 +303,7 @@
 		background: color-mix(in srgb, var(--primary-color) 12%, transparent);
 	}
 	.error {
+		margin: 0.75rem 0 0;
 		padding: 0.6rem 0.8rem;
 		border: 1px solid var(--warning);
 		border-radius: 10px;
