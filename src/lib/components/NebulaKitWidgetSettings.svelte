@@ -305,7 +305,7 @@
 							{/if}
 							<p class="connect-hint one-click">
 								Quicker: on the site's <strong>Admin → Analytics</strong> page, press
-								<strong>Connect to Dashboard</strong>. It brings you back here with the site filled
+								<strong>Add to StarSpace Dashboard</strong>. It brings you back here with the site filled
 								in; you just confirm. <a href="/connect/nebulakit">More about one-click connect</a>
 							</p>
 

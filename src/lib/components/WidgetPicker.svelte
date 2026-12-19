@@ -277,7 +277,7 @@
 
 			<div class="footer">
 				<a class="footer-help" href="/connect/nebulakit" on:click={closeAndReset}>
-					🌌 Add a NebulaKit site in one click — press <strong>Connect to Dashboard</strong> on its
+					🌌 Add a NebulaKit site in one click — press <strong>Add to StarSpace Dashboard</strong> on its
 					Admin → Analytics page, or paste a token here.
 				</a>
 				<div class="footer-hint">

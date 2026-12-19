@@ -25,7 +25,7 @@ Pages.
   [NebulaKit](https://github.com/starspacegroup/NebulaKit) with the stats
   token its owner issues on `/admin/analytics` to see the site's traffic,
   audience, growth and Cloudflare plan usage — the same numbers as its own
-  admin dashboard, read-only. **One click:** press *Connect to Dashboard* on
+  admin dashboard, read-only. **One click:** press *Add to StarSpace Dashboard* on
   the site's Admin → Analytics page, confirm, done (see below)
 - 📊 **Google Analytics Widget**: Connect a GA4 property for realtime and
   historical traffic (needs `GA_OAUTH_CLIENT_ID`/`GA_OAUTH_CLIENT_SECRET`)
@@ -42,7 +42,7 @@ Pages.
 ## Connect a NebulaKit site in one click
 
 1. On your NebulaKit site, open **Admin → Analytics** and press
-   **Connect to Dashboard**.
+   **Add to StarSpace Dashboard**.
 2. The dashboard opens at `/connect/nebulakit` showing the site's name and
    address. Sign in with GitHub if asked — you come straight back.
 3. Press **Confirm**. The site is saved and a NebulaKit Site widget is added;

@@ -217,7 +217,7 @@
 		{:else}
 			<p>
 				On your NebulaKit site, open <strong>Admin → Analytics</strong> and press
-				<strong>Connect to Dashboard</strong>. It sends you here with the site filled in; you check it and
+				<strong>Add to StarSpace Dashboard</strong>. It sends you here with the site filled in; you check it and
 				press Confirm. The site's stats token travels in the part of the link after <code>#</code>, which
 				browsers never send to any server.
 			</p>
