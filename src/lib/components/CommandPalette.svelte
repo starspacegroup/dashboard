@@ -76,6 +76,8 @@
 		feelsLike: number;
 		humidity: number;
 		windSpeed: number;
+		high: number | null;
+		low: number | null;
 		description: string;
 		condition: string;
 	}
@@ -100,7 +102,7 @@
 			return;
 		}
 		lookingUp = true;
-		lookupTimer = setTimeout(() => lookupPlaces(q), 300);
+		lookupTimer = setTimeout(() => lookupPlaces(q), 180);
 	}
 
 	async function lookupPlaces(q: string) {
@@ -115,28 +117,29 @@
 			places = [];
 		}
 		lookingUp = false;
-		places.forEach(loadPreview);
+		places.forEach((p) => void loadPreview(p));
 	}
 
-	async function loadPreview(place: Place) {
+	// Light endpoint (current conditions only), one automatic retry, and a
+	// failure is never remembered: picking the place again tries again.
+	async function loadPreview(place: Place, retry = true) {
 		const key = placeKey(place);
-		if (previews.has(key)) return;
+		const known = previews.get(key);
+		if (known && known !== 'error') return;
+		previews.delete(key);
 		try {
-			const res = await fetch(`/api/weather?lat=${place.lat}&lon=${place.lon}`);
+			const res = await fetch(`/api/weather/preview?lat=${place.lat}&lon=${place.lon}`);
 			if (!res.ok) throw new Error(String(res.status));
-			const w = await res.json();
-			previews.set(key, {
-				temperature: w.temperature,
-				feelsLike: w.feelsLike,
-				humidity: w.humidity,
-				windSpeed: w.windSpeed,
-				description: w.description,
-				condition: w.condition
-			});
+			previews.set(key, (await res.json()) as Preview);
+			previews = previews;
 		} catch {
-			previews.set(key, 'error');
+			if (retry) {
+				setTimeout(() => void loadPreview(place, false), 700);
+			} else {
+				previews.set(key, 'error');
+				previews = previews;
+			}
 		}
-		previews = previews;
 	}
 
 	function addPlaceWidget(place: Place) {
@@ -190,6 +193,48 @@
 		filteredCommands[selectedIndex]?.place ? filteredCommands[selectedIndex] : placeRows[0];
 	$: activePlace = activePlaceCmd?.place;
 	$: activePreview = activePlace ? previews.get(placeKey(activePlace)) : undefined;
+
+	// ── Live view: a mirror of the highlighted widget, refreshed while it's up ──
+	let liveFrame: HTMLDivElement | undefined;
+	let liveTimer: ReturnType<typeof setInterval> | undefined;
+	let lastLiveHtml = '';
+
+	$: activeWidgetId =
+		!activePlace && filteredCommands[selectedIndex]?.id.startsWith('widget:')
+			? filteredCommands[selectedIndex].id.slice('widget:'.length)
+			: '';
+
+	function renderLive() {
+		if (!liveFrame || !activeWidgetId) return;
+		const src = document.getElementById(`widget-${activeWidgetId}`);
+		if (!src) return;
+		const html = src.outerHTML;
+		if (html === lastLiveHtml) return; // nothing changed: don't touch the DOM (no iframe reloads)
+		lastLiveHtml = html;
+		const clone = src.cloneNode(true) as HTMLElement;
+		clone.removeAttribute('id');
+		clone.removeAttribute('tabindex');
+		clone.setAttribute('inert', '');
+		clone.classList.remove('widget-flash');
+		clone.querySelectorAll('[id]').forEach((n) => n.removeAttribute('id'));
+		clone.querySelectorAll('iframe, script').forEach((n) => n.remove());
+		// A collapsed widget is shown open: that is the point of looking.
+		clone.querySelectorAll('.widget-content.collapsed').forEach((n) => n.classList.remove('collapsed'));
+		liveFrame.replaceChildren(clone);
+	}
+
+	// Switching widgets forces a fresh render; the timer keeps the one on show current.
+	$: if (liveFrame && activeWidgetId) {
+		lastLiveHtml = '';
+		renderLive();
+	}
+
+	$: if (isOpen && activeWidgetId) {
+		if (!liveTimer) liveTimer = setInterval(renderLive, 1000);
+	} else if (liveTimer) {
+		clearInterval(liveTimer);
+		liveTimer = undefined;
+	}
 
 	function shown(f: number): string {
 		return useCelsius ? `${Math.round(((f - 32) * 5) / 9)}°C` : `${Math.round(f)}°F`;
@@ -268,6 +313,7 @@
 
 	onDestroy(() => {
 		clearTimeout(lookupTimer);
+		clearInterval(liveTimer);
 		unsubscribe();
 	});
 </script>
@@ -306,13 +352,24 @@
 							<span class="place-preview-temp">{shown(activePreview.temperature)}</span>
 							<span class="place-preview-detail">
 								<span class="place-preview-desc">{activePreview.description}</span>
-								<span>Feels {shown(activePreview.feelsLike)} · {activePreview.humidity}% humidity · {activePreview.windSpeed} mph wind</span>
+								<span>
+									{#if activePreview.high !== null && activePreview.low !== null}H {shown(activePreview.high)} · L {shown(activePreview.low)} · {/if}Feels {shown(activePreview.feelsLike)} · {activePreview.humidity}% humidity · {activePreview.windSpeed} mph
+								</span>
 							</span>
 						</div>
 					{:else if activePreview === 'error'}
-						<div class="place-preview-body place-preview-muted">Weather isn't available for this place right now.</div>
+						<div class="place-preview-body place-preview-muted">
+							Couldn't load the weather.
+							<button type="button" class="place-btn" on:click={() => activePlace && loadPreview(activePlace)}>Retry</button>
+						</div>
 					{:else}
-						<div class="place-preview-body place-preview-muted">Loading weather…</div>
+						<div class="place-preview-body" aria-label="Loading weather">
+							<span class="skeleton skeleton-temp"></span>
+							<span class="place-preview-detail">
+								<span class="skeleton skeleton-line"></span>
+								<span class="skeleton skeleton-line short"></span>
+							</span>
+						</div>
 					{/if}
 					<div class="place-preview-actions">
 						{#if activePlaceCmd?.existingWidgetId}
@@ -322,6 +379,14 @@
 							<button type="button" class="place-btn primary" on:click={() => openPlace(activePlace, undefined)}>Add weather widget</button>
 						{/if}
 					</div>
+				</div>
+			{:else if activeWidgetId}
+				<div class="live-view">
+					<div class="place-preview-head">
+						<span class="place-preview-name">Live view</span>
+						<span class="place-preview-tag">Updates as you look</span>
+					</div>
+					<div class="live-view-frame" bind:this={liveFrame}></div>
 				</div>
 			{:else if lookingUp}
 				<div class="place-preview place-preview-muted">Looking up places…</div>
@@ -591,6 +656,60 @@
 		font-size: 0.95rem;
 		font-weight: 600;
 		color: var(--text-primary);
+	}
+
+	.live-view {
+		margin: 0.5rem 0.5rem 0;
+		padding: 0.75rem 1rem 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-card);
+		background: var(--surface-variant);
+		overflow: hidden;
+	}
+
+	.live-view-frame {
+		position: relative;
+		max-height: 240px;
+		margin-top: 0.5rem;
+		overflow: hidden;
+		pointer-events: none;
+		user-select: none;
+		-webkit-mask-image: linear-gradient(to bottom, var(--surface) 80%, transparent);
+		mask-image: linear-gradient(to bottom, var(--surface) 80%, transparent);
+	}
+
+	.live-view-frame :global(.widget) {
+		margin: 0;
+		max-width: 420px;
+		margin-inline: auto;
+	}
+
+	.skeleton {
+		display: block;
+		border-radius: 0.375rem;
+		background: linear-gradient(90deg, var(--surface-container-high) 25%, var(--surface-hover) 50%, var(--surface-container-high) 75%);
+		background-size: 200% 100%;
+		animation: shimmer 1.1s linear infinite;
+	}
+
+	.skeleton-temp {
+		width: 5.5rem;
+		height: 2.25rem;
+	}
+
+	.skeleton-line {
+		width: 11rem;
+		height: 0.8rem;
+	}
+
+	.skeleton-line.short {
+		width: 8rem;
+	}
+
+	@keyframes shimmer {
+		to {
+			background-position: -200% 0;
+		}
 	}
 
 	.place-preview-muted {

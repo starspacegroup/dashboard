@@ -109,3 +109,16 @@ widget sorts first.
 - **Shift+Enter** (or "Add another"): add a widget even when one exists.
 - Logic that doesn't need the DOM lives in `src/lib/utils/placeSearch.ts` (tested): same-place matching
   (within 0.05°), building the widget, and what counts as a place query.
+
+### Previews are fast and recoverable
+
+The place card reads `/api/weather/preview` (current conditions plus today's high/low from one small Open-Meteo
+call, 10-minute in-memory cache, one server retry), not the full `/api/weather` forecast. A failed preview is
+retried once by the client and never remembered, so selecting the place again (or "Retry") asks again.
+
+## Live view of a widget
+
+Highlight any **Go to widget** row and a card above the list mirrors that widget: the palette clones its DOM
+(inert, ids stripped, iframes removed, collapsed widgets shown open) and re-clones every second while it is on
+screen, skipping the swap when nothing changed. It is a snapshot of what the widget shows, not a second
+instance, so it costs no extra requests.
