@@ -2,6 +2,11 @@
 	import { onDestroy } from 'svelte';
 	import { commands, type Command } from '$lib/stores/commands';
 	import { fly, fade } from 'svelte/transition';
+	import { get } from 'svelte/store';
+	import { widgets, sections } from '$lib/stores/widgets';
+	import { goToWidget } from '$lib/stores/widgetCommands';
+	import { revealWidget } from '$lib/utils/revealWidget';
+	import { findWeatherWidgetAt, looksLikePlaceQuery, newWeatherWidget, type Place } from '$lib/utils/placeSearch';
 
 	export let isOpen = false;
 	export let onClose: () => void;
@@ -9,8 +14,12 @@
 	let searchInput: HTMLInputElement;
 	let searchQuery = '';
 	let selectedIndex = 0;
-	let filteredCommands: Command[] = [];
+	let baseFiltered: Command[] = [];
+	let placeRows: Command[] = [];
 	let allCommandsRaw: Command[] = [];
+	// Commands first, then any places the text matched: "boston" lands on the
+	// existing Boston widget before it offers a new one.
+	$: filteredCommands = [...baseFiltered, ...placeRows];
 
 	// Subscribe to commands store
 	const unsubscribe = commands.subscribe(cmds => {
@@ -32,7 +41,7 @@
 	function filterCommands() {
 		const allCommands = allCommandsRaw.map(live);
 		if (!searchQuery.trim()) {
-			filteredCommands = allCommands;
+			baseFiltered = allCommands;
 			selectedIndex = 0;
 			return;
 		}
@@ -45,20 +54,145 @@
 			const [, shortcut, searchTerm] = shortcutMatch;
 			const matchingCommand = allCommands.find(cmd => cmd.shortcut === shortcut);
 			if (matchingCommand) {
-				filteredCommands = [{ ...matchingCommand, name: `${matchingCommand.name}: ${searchTerm}` }];
+				baseFiltered = [{ ...matchingCommand, name: `${matchingCommand.name}: ${searchTerm}` }];
 				selectedIndex = 0;
 				return;
 			}
 		}
 
 		// Regular search through command names and descriptions
-		filteredCommands = allCommands.filter(cmd => 
+		baseFiltered = allCommands.filter(cmd => 
 			cmd.name.toLowerCase().includes(query) ||
 			cmd.description.toLowerCase().includes(query) ||
 			(cmd.shortcut && cmd.shortcut.toLowerCase().includes(query))
 		);
 		
 		selectedIndex = 0;
+	}
+
+	// ── Place lookup: type a city, see its weather, add it or jump to it ──
+	interface Preview {
+		temperature: number;
+		feelsLike: number;
+		humidity: number;
+		windSpeed: number;
+		description: string;
+		condition: string;
+	}
+
+	let places: Place[] = [];
+	let previews = new Map<string, Preview | 'error'>();
+	let lookupTimer: ReturnType<typeof setTimeout> | undefined;
+	let lookupSeq = 0;
+	let lookingUp = false;
+	let useCelsius = false;
+
+	const placeKey = (p: { lat: number; lon: number }) => `${p.lat},${p.lon}`;
+
+	function scheduleLookup() {
+		clearTimeout(lookupTimer);
+		const shortcuts = allCommandsRaw.map((c) => c.shortcut).filter((x): x is string => !!x);
+		const q = searchQuery.trim();
+		if (!isOpen || !looksLikePlaceQuery(q, shortcuts)) {
+			lookupSeq++;
+			places = [];
+			lookingUp = false;
+			return;
+		}
+		lookingUp = true;
+		lookupTimer = setTimeout(() => lookupPlaces(q), 300);
+	}
+
+	async function lookupPlaces(q: string) {
+		const seq = ++lookupSeq;
+		try {
+			const res = await fetch(`/api/geocode?q=${encodeURIComponent(q)}`);
+			const data = res.ok ? await res.json() : { results: [] };
+			if (seq !== lookupSeq) return; // a newer keystroke owns the list
+			places = ((data.results ?? []) as Place[]).slice(0, 3);
+		} catch {
+			if (seq !== lookupSeq) return;
+			places = [];
+		}
+		lookingUp = false;
+		places.forEach(loadPreview);
+	}
+
+	async function loadPreview(place: Place) {
+		const key = placeKey(place);
+		if (previews.has(key)) return;
+		try {
+			const res = await fetch(`/api/weather?lat=${place.lat}&lon=${place.lon}`);
+			if (!res.ok) throw new Error(String(res.status));
+			const w = await res.json();
+			previews.set(key, {
+				temperature: w.temperature,
+				feelsLike: w.feelsLike,
+				humidity: w.humidity,
+				windSpeed: w.windSpeed,
+				description: w.description,
+				condition: w.condition
+			});
+		} catch {
+			previews.set(key, 'error');
+		}
+		previews = previews;
+	}
+
+	function addPlaceWidget(place: Place) {
+		const ids = get(sections).map((s) => s.id).sort((a, b) => a - b);
+		const widget = newWeatherWidget(place, ids[0] ?? 0);
+		widgets.addWidget(widget);
+		closeAndReset();
+		revealWidget(widget.id, 250);
+	}
+
+	function openPlace(place: Place, existingId: string | undefined, forceAdd = false) {
+		if (existingId && !forceAdd) {
+			closeAndReset();
+			void goToWidget(existingId);
+		} else {
+			addPlaceWidget(place);
+		}
+	}
+
+	function placeCommand(place: Place): Command {
+		const existing = findWeatherWidgetAt($widgets, place);
+		return {
+			id: `place:${placeKey(place)}`,
+			name: `Weather: ${place.displayName}`,
+			description: existing ? 'Already on your dashboard · Enter to go to it' : 'Enter to add a weather widget',
+			category: 'custom',
+			execute: () => openPlace(place, existing?.id),
+			place,
+			existingWidgetId: existing?.id
+		};
+	}
+
+	// A place that is already on the dashboard goes first, so "lewiston" previews and
+	// jumps to your Lewiston widget before it offers a different one.
+	$: placeRows = ($widgets, places.map(placeCommand)).sort(
+		(a, b) => Number(!!b.existingWidgetId) - Number(!!a.existingWidgetId)
+	);
+
+	$: {
+		searchQuery;
+		isOpen;
+		scheduleLookup();
+	}
+
+	$: if (isOpen && typeof localStorage !== 'undefined') {
+		useCelsius = localStorage.getItem('dashboard-temp-unit-global') === 'celsius';
+	}
+
+	// The preview follows the highlighted place, else the first one found.
+	$: activePlaceCmd =
+		filteredCommands[selectedIndex]?.place ? filteredCommands[selectedIndex] : placeRows[0];
+	$: activePlace = activePlaceCmd?.place;
+	$: activePreview = activePlace ? previews.get(placeKey(activePlace)) : undefined;
+
+	function shown(f: number): string {
+		return useCelsius ? `${Math.round(((f - 32) * 5) / 9)}°C` : `${Math.round(f)}°F`;
 	}
 
 	function executeCommand(command: Command) {
@@ -107,8 +241,11 @@
 			selectedIndex = selectedIndex === 0 ? filteredCommands.length - 1 : selectedIndex - 1;
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
-			if (filteredCommands.length > 0) {
-				executeCommand(filteredCommands[selectedIndex]);
+			const picked = filteredCommands[selectedIndex];
+			if (picked?.place && event.shiftKey) {
+				openPlace(picked.place, picked.existingWidgetId, true);
+			} else if (picked) {
+				executeCommand(picked);
 			}
 		}
 	}
@@ -130,6 +267,7 @@
 	}
 
 	onDestroy(() => {
+		clearTimeout(lookupTimer);
 		unsubscribe();
 	});
 </script>
@@ -156,6 +294,38 @@
 				/>
 				<div class="escape-hint">ESC</div>
 			</div>
+
+			{#if activePlace}
+				<div class="place-preview" aria-live="polite">
+					<div class="place-preview-head">
+						<span class="place-preview-name">{activePlace.displayName}</span>
+						<span class="place-preview-tag">Weather preview</span>
+					</div>
+					{#if activePreview && activePreview !== 'error'}
+						<div class="place-preview-body">
+							<span class="place-preview-temp">{shown(activePreview.temperature)}</span>
+							<span class="place-preview-detail">
+								<span class="place-preview-desc">{activePreview.description}</span>
+								<span>Feels {shown(activePreview.feelsLike)} · {activePreview.humidity}% humidity · {activePreview.windSpeed} mph wind</span>
+							</span>
+						</div>
+					{:else if activePreview === 'error'}
+						<div class="place-preview-body place-preview-muted">Weather isn't available for this place right now.</div>
+					{:else}
+						<div class="place-preview-body place-preview-muted">Loading weather…</div>
+					{/if}
+					<div class="place-preview-actions">
+						{#if activePlaceCmd?.existingWidgetId}
+							<button type="button" class="place-btn primary" on:click={() => openPlace(activePlace, activePlaceCmd?.existingWidgetId)}>Go to widget</button>
+							<button type="button" class="place-btn" on:click={() => openPlace(activePlace, undefined, true)}>Add another</button>
+						{:else}
+							<button type="button" class="place-btn primary" on:click={() => openPlace(activePlace, undefined)}>Add weather widget</button>
+						{/if}
+					</div>
+				</div>
+			{:else if lookingUp}
+				<div class="place-preview place-preview-muted">Looking up places…</div>
+			{/if}
 
 			<div class="commands-list">
 				{#if filteredCommands.length === 0}
@@ -187,6 +357,7 @@
 				<div class="footer-hint">
 					<kbd>↑↓</kbd> Navigate
 					<kbd>↵</kbd> Execute
+					{#if activePlace}<kbd>⇧↵</kbd> Add{/if}
 					<kbd>ESC</kbd> Close
 				</div>
 			</div>
@@ -363,6 +534,101 @@
 		background-color: var(--surface);
 		border-color: var(--primary-color);
 		color: var(--primary-color);
+	}
+
+	.place-preview {
+		margin: 0.5rem 0.5rem 0;
+		padding: 0.875rem 1rem;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-card);
+		background: var(--surface-variant);
+	}
+
+	.place-preview-head {
+		display: flex;
+		align-items: baseline;
+		justify-content: space-between;
+		gap: 0.75rem;
+	}
+
+	.place-preview-name {
+		font-weight: 700;
+		font-size: 0.95rem;
+		color: var(--text-primary);
+	}
+
+	.place-preview-tag {
+		font-size: 0.65rem;
+		font-weight: 600;
+		letter-spacing: 0.06em;
+		text-transform: uppercase;
+		color: var(--primary-color);
+	}
+
+	.place-preview-body {
+		display: flex;
+		align-items: center;
+		gap: 1rem;
+		margin-top: 0.5rem;
+	}
+
+	.place-preview-temp {
+		font-size: 2.25rem;
+		font-weight: 700;
+		line-height: 1;
+		color: var(--text-primary);
+	}
+
+	.place-preview-detail {
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+		font-size: 0.8rem;
+		color: var(--text-secondary);
+	}
+
+	.place-preview-desc {
+		font-size: 0.95rem;
+		font-weight: 600;
+		color: var(--text-primary);
+	}
+
+	.place-preview-muted {
+		font-size: 0.8rem;
+		color: var(--text-secondary);
+	}
+
+	.place-preview-actions {
+		display: flex;
+		gap: 0.5rem;
+		margin-top: 0.75rem;
+	}
+
+	.place-btn {
+		padding: 0.45rem 0.9rem;
+		border: 1px solid var(--border);
+		background: var(--surface);
+		color: var(--text-primary);
+		font-family: inherit;
+		font-size: 0.8rem;
+		font-weight: 600;
+		cursor: pointer;
+	}
+
+	.place-btn:hover {
+		border-color: var(--primary-color);
+		color: var(--primary-color);
+	}
+
+	.place-btn.primary {
+		background: var(--primary-color);
+		border-color: var(--primary-color);
+		color: var(--surface);
+	}
+
+	.place-btn.primary:hover {
+		background: var(--primary-color-hover);
+		color: var(--surface);
 	}
 
 	.no-results {

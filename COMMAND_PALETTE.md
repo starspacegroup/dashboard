@@ -95,3 +95,17 @@ To add new commands, modify `src/lib/stores/commands.ts`:
   }
 }
 ```
+
+## Place lookup (weather preview)
+
+Type a city or place (3+ characters, not a search shortcut like `g …`) and, after 300 ms, the palette
+geocodes it (`/api/geocode`) and lists up to three **Weather: <place>** rows after the matching commands.
+A card above the list previews the highlighted place's current weather (`/api/weather`, in the saved
+°F/°C choice); with no place highlighted it previews the first place, and a place that already has a weather
+widget sorts first.
+
+- **Enter** on a place row: go to the existing weather widget for it, or add a new one (first section,
+  location already set, so there is no setup step) and reveal it.
+- **Shift+Enter** (or "Add another"): add a widget even when one exists.
+- Logic that doesn't need the DOM lives in `src/lib/utils/placeSearch.ts` (tested): same-place matching
+  (within 0.05°), building the widget, and what counts as a place query.

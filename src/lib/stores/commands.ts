@@ -1,6 +1,7 @@
 import { writable } from 'svelte/store';
 import { theme } from './theme';
 import { browser } from '$app/environment';
+import type { Place } from '$lib/utils/placeSearch';
 
 export interface Command {
   id: string;
@@ -11,6 +12,10 @@ export interface Command {
   execute: (query?: string) => void;
   /** Wording that changes while the page runs (a live widget title). The palette asks when it opens and when you type, so the list never shows a stale name. */
   resolve?: () => { name?: string; description?: string };
+  /** Set on rows the palette builds from a place lookup; it shows a weather preview for them. Never stored in the commands store. */
+  place?: Place;
+  /** Id of the weather widget already showing `place`, when there is one. */
+  existingWidgetId?: string;
 }
 
 function createCommandsStore() {
