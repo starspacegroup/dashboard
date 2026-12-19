@@ -25,7 +25,8 @@ Pages.
   [NebulaKit](https://github.com/starspacegroup/NebulaKit) with the stats
   token its owner issues on `/admin/analytics` to see the site's traffic,
   audience, growth and Cloudflare plan usage — the same numbers as its own
-  admin dashboard, read-only
+  admin dashboard, read-only. **One click:** press *Connect to Dashboard* on
+  the site's Admin → Analytics page, confirm, done (see below)
 - 📊 **Google Analytics Widget**: Connect a GA4 property for realtime and
   historical traffic (needs `GA_OAUTH_CLIENT_ID`/`GA_OAUTH_CLIENT_SECRET`)
 - 🪙 **Crypto Widget**: Spot price and chart for any CoinGecko-listed coin
@@ -36,6 +37,26 @@ Pages.
 - 🤖 **Copilot Usage**: Copilot engagement metrics for your organizations
 - ☁️ **Cross-Device Sync**: Widget layout, location, and connections sync
   across browsers/devices for the same logged-in user (Cloudflare KV)
+
+
+## Connect a NebulaKit site in one click
+
+1. On your NebulaKit site, open **Admin → Analytics** and press
+   **Connect to Dashboard**.
+2. The dashboard opens at `/connect/nebulakit` showing the site's name and
+   address. Sign in with GitHub if asked — you come straight back.
+3. Press **Confirm**. The site is saved and a NebulaKit Site widget is added;
+   both follow you to every device. If the site was already connected, its
+   token is replaced instead.
+
+Nothing is connected until you press Confirm, so a link alone can't add a site.
+The stats token travels after the `#` in the link, which browsers never send to
+any server, and the page removes it from the address bar and history at once.
+An unconfirmed request is forgotten after 10 minutes or when you cancel.
+
+The old way still works: open `/connect/nebulakit` (also linked from **Add
+widget**) and paste the site URL and a stats token from the site's **Dashboard
+access** panel, or use the widget's settings.
 
 ## Screenshots
 

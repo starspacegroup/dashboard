@@ -44,6 +44,10 @@ let applyingRemote = false;
 // fires but the synced state didn't actually change — belt-and-suspenders on
 // top of moving volatile widget titles out of synced state entirely.
 let lastPushedState = '';
+// The first pull after startSync — a page that writes synced state before
+// handing off (the /connect/nebulakit page) waits on it so a newer remote
+// snapshot can't land after its write and wipe it.
+let initialPull: Promise<void> = Promise.resolve();
 
 function localUpdatedAt(): number {
 	const raw = localStorage.getItem(LOCAL_META_KEY);
@@ -238,7 +242,7 @@ export function startSync(currentUserId: string): () => void {
 		localStorage.setItem(LOCAL_USER_KEY, currentUserId);
 	}
 
-	void pull();
+	initialPull = pull();
 
 	const interval = setInterval(() => {
 		if (document.visibilityState === 'visible') void pull();
@@ -260,4 +264,20 @@ export function startSync(currentUserId: string): () => void {
 		window.removeEventListener('dashboard-state-changed', onChanged);
 		if (pushTimer) clearTimeout(pushTimer);
 	};
+}
+
+/** Resolves once the first pull since startSync has finished (or failed). */
+export function syncReady(): Promise<void> {
+	return initialPull;
+}
+
+/**
+ * Push any pending change now instead of after the debounce. For a page that
+ * changes synced state and then navigates or stops sync straight away.
+ */
+export async function flushSync(): Promise<void> {
+	if (!browser || !started || !syncAvailable) return;
+	if (pushTimer) clearTimeout(pushTimer);
+	pushTimer = null;
+	await push();
 }

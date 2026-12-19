@@ -18,7 +18,7 @@
 	let commandPaletteOpen = false;
 
 	// Check if we're on a page that should hide the main chrome (header/footer)
-	$: isMinimalLayout = $page.url.pathname === '/signin';
+	$: isMinimalLayout = $page.url.pathname === '/signin' || $page.url.pathname === '/connect/nebulakit';
 
 	onMount(() => {
 		theme.initialize();

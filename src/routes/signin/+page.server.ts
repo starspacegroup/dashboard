@@ -1,5 +1,6 @@
 import { redirect } from '@sveltejs/kit';
 import { DEV_PREVIEW_ENABLED } from '$lib/server/devPreview';
+import { safeNext } from '$lib/utils/safeNext';
 import type { PageServerLoad } from './$types';
 
 /**
@@ -24,16 +25,19 @@ function describeAuthError(code: string | null): string | null {
 
 export const load: PageServerLoad = async ({ locals, url }) => {
   const session = await locals.auth();
+  // Allow-listed return path (e.g. back to /connect/nebulakit after sign-in).
+  const next = safeNext(url.searchParams.get('next'));
 
-  // If already signed in, redirect to dashboard
+  // If already signed in, go straight on
   if (session?.user) {
-    throw redirect(303, '/');
+    throw redirect(303, next);
   }
 
   return {
     // Offers the fake sign-in button. Statically false in any build, so the
     // button cannot appear on the deployed site — see $lib/server/devPreview.
     devLogin: DEV_PREVIEW_ENABLED,
+    next,
     authError: describeAuthError(url.searchParams.get('error'))
   };
 };

@@ -303,6 +303,11 @@
 									expire, so you stay connected on every device.
 								</p>
 							{/if}
+							<p class="connect-hint one-click">
+								Quicker: on the site's <strong>Admin → Analytics</strong> page, press
+								<strong>Connect to Dashboard</strong>. It brings you back here with the site filled
+								in; you just confirm. <a href="/connect/nebulakit">More about one-click connect</a>
+							</p>
 
 							<label class="field-label" for="nk-site-url">Site URL</label>
 							<input
@@ -545,6 +550,8 @@
 	}
 	.connect-hint { margin: 0; font-size: 0.7rem; color: var(--text-secondary); line-height: 1.5; }
 	.connect-hint strong { color: var(--text-primary); }
+	.connect-hint.one-click { margin-bottom: 0.35rem; }
+	.connect-hint a { color: var(--primary-color); }
 	.field-label { font-size: 0.72rem; font-weight: 700; color: var(--text-secondary); margin-top: 0.35rem; }
 	.token-input {
 		width: 100%;

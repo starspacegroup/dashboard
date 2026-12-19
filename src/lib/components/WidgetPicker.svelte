@@ -2,6 +2,7 @@
 	import { fly, fade } from 'svelte/transition';
 	import { widgets, sections, pendingSetupWidgetId } from '$lib/stores/widgets';
 	import { revealWidget } from '$lib/utils/revealWidget';
+	import { newWidget as makeWidget } from '$lib/utils/newWidget';
 	import type { Widget } from '$lib/types/widget';
 	import { isAnalyticsConnected } from '$lib/stores/analyticsConnection';
 
@@ -146,14 +147,7 @@
 	}
 
 	function addWidget(widgetTemplate: WidgetTemplate) {
-		const newWidget: Widget = {
-			id: `${widgetTemplate.type}-${Date.now()}`,
-			type: widgetTemplate.type,
-			title: widgetTemplate.title,
-			section: selectedSection,
-			order: 0, // Will be automatically calculated by the store
-			size: { width: 300, height: 200 }
-		};
+		const newWidget: Widget = makeWidget(widgetTemplate.type, widgetTemplate.title, selectedSection);
 
 		widgets.addWidget(newWidget);
 
@@ -282,6 +276,10 @@
 			</div>
 
 			<div class="footer">
+				<a class="footer-help" href="/connect/nebulakit" on:click={closeAndReset}>
+					🌌 Add a NebulaKit site in one click — press <strong>Connect to Dashboard</strong> on its
+					Admin → Analytics page, or paste a token here.
+				</a>
 				<div class="footer-hint">
 					<kbd>↑↓</kbd> Navigate
 					<kbd>Tab</kbd> Change Section
@@ -546,6 +544,20 @@
 		padding: 1rem 1.75rem;
 		border-top: 1px solid var(--border);
 		background: var(--surface);
+	}
+
+	.footer-help {
+		display: block;
+		margin-bottom: 0.6rem;
+		font-size: 0.78rem;
+		color: var(--text-secondary);
+		text-decoration: none;
+		line-height: 1.45;
+	}
+
+	.footer-help:hover,
+	.footer-help:focus-visible {
+		color: var(--primary-color);
 	}
 
 	.footer-hint {

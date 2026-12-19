@@ -20,6 +20,7 @@
     "@types/node": "^20.0.0",
     "eslint": "^9.0.0",
     "eslint-plugin-svelte": "^2.35.0",
+    "fast-check": "^5.0.1",
     "globals": "^15.0.0",
     "svelte": "^4.0.0",
     "svelte-check": "^3.6.0",
