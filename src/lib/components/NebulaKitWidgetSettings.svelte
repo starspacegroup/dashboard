@@ -395,14 +395,15 @@
 
 	.modal-container {
 		background: var(--surface);
-		border: 3px solid var(--border);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-modal);
 		width: 100%;
 		max-width: 560px;
 		max-height: 90vh;
 		overflow-y: auto;
 		position: relative;
 		animation: slideUp 0.3s ease-out;
-		box-shadow: 0 0 20px var(--shadow);
+		box-shadow: var(--shadow-modal);
 	}
 	@keyframes slideUp { from { transform: translateY(20px); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
 	.modal-container.dragging { transition: none; }
@@ -415,7 +416,7 @@
 		align-items: center;
 		justify-content: space-between;
 		padding: 1.5rem;
-		border-bottom: 3px solid var(--border);
+		border-bottom: 1px solid var(--border);
 	}
 	.header-title { display: flex; align-items: center; gap: 0.6rem; }
 	.modal-title { font-size: 1.25rem; font-weight: 700; margin: 0; color: var(--text-primary); }
@@ -446,7 +447,7 @@
 		align-items: center;
 		gap: 0.4rem;
 		padding: 0.4rem 0.5rem;
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		background: var(--surface-variant);
 	}
 	.site-row.active { border-color: var(--nk); }
@@ -463,7 +464,7 @@
 		padding: 0.3rem;
 		min-width: 0;
 	}
-	.site-radio { width: 1rem; height: 1rem; border-radius: 50%; border: 2px solid var(--border); flex-shrink: 0; }
+	.site-radio { width: 1rem; height: 1rem; border-radius: 50%; border: 1px solid var(--border); flex-shrink: 0; }
 	.site-radio.on { border-color: var(--nk); background: radial-gradient(circle, var(--nk) 0 45%, transparent 55%); }
 	.site-text { display: flex; flex-direction: column; min-width: 0; }
 	.site-label { font-size: 0.9rem; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -472,7 +473,7 @@
 	.site-edit-input {
 		flex: 1;
 		padding: 0.4rem 0.5rem;
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		background: var(--background);
 		color: var(--text-primary);
 		font-size: 0.85rem;
@@ -480,7 +481,7 @@
 	.site-edit-input:focus { outline: none; border-color: var(--nk); }
 	.mini-btn {
 		background: none;
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		color: var(--text-secondary);
 		cursor: pointer;
 		font-size: 0.75rem;
@@ -548,7 +549,7 @@
 	.token-input {
 		width: 100%;
 		padding: 0.55rem 0.7rem;
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		background: var(--background);
 		color: var(--text-primary);
 		font-size: 0.85rem;
@@ -585,7 +586,7 @@
 		justify-content: space-between;
 		gap: 1rem;
 		padding-top: 0.5rem;
-		border-top: 2px solid var(--border);
+		border-top: 1px solid var(--border);
 	}
 	.text-danger { background: none; border: none; color: var(--text-secondary); cursor: pointer; font-size: 0.82rem; }
 	.text-danger:hover { color: var(--error); text-decoration: underline; }
@@ -603,7 +604,8 @@
 
 	@media (max-width: 768px) {
 		.modal-backdrop { padding: 0; align-items: flex-end; }
-		.modal-container { max-width: 100%; max-height: 85vh; border: none; border-top: 3px solid var(--border); }
+		.modal-container { max-width: 100%;
+			border-radius: var(--radius-modal) var(--radius-modal) 0 0; max-height: 85vh; border: none; border-top: 1px solid var(--border); border-radius: var(--radius-modal) var(--radius-modal) 0 0; }
 		.drag-handle { display: block; }
 		.modal-header, .modal-content { padding: 1rem; }
 	}

@@ -134,7 +134,7 @@
 
 	/* The button wears the opposite theme's colours: it shows what a click gives you */
 	.theme-toggle {
-		border-radius: 0;
+		border-radius: var(--radius-control);
 		padding: 0;
 		cursor: pointer;
 		transition: all 100ms cubic-bezier(0.4, 0, 0.2, 1);
@@ -146,17 +146,15 @@
 		width: 40px;
 		height: 40px;
 		position: relative;
-		box-shadow: 3px 3px 0 var(--shadow-hover);
 		background-color: var(--toggle-bg);
 		color: var(--toggle-text);
-		border: 3px solid var(--toggle-border);
+		border: 1px solid var(--border);
 		user-select: none;
 		-webkit-touch-callout: none;
 	}
 
 	.theme-toggle:hover {
-		transform: translate(2px, 2px);
-		box-shadow: 1px 1px 0 var(--shadow-hover);
+		box-shadow: var(--shadow-card);
 		background-color: var(--toggle-hover-bg);
 		border-color: var(--primary-color);
 	}
@@ -179,13 +177,15 @@
 		display: flex;
 		flex-direction: column;
 		background-color: var(--surface);
-		border: 3px solid var(--border);
-		box-shadow: 3px 3px 0 var(--shadow-hover);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-control);
+		padding: 0.25rem;
+		box-shadow: var(--shadow-modal);
 	}
 
 	.theme-option {
 		border: none;
-		border-radius: 0;
+		border-radius: var(--radius-control);
 		background: transparent;
 		color: var(--text-primary);
 		text-align: left;

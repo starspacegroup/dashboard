@@ -420,7 +420,7 @@
 		z-index: 2;
 		overflow: visible;
 		border: 3px dashed transparent;
-		border-radius: 0;
+		border-radius: var(--radius-control);
 		padding: 0;
 		background: transparent;
 		transition: border-color var(--transition-fast) var(--ease-out), padding var(--transition-fast) var(--ease-out);
@@ -449,7 +449,7 @@
 		font-size: 1.25rem;
 		padding: 0.25rem;
 		line-height: 1;
-		border-radius: 0;
+		border-radius: var(--radius-control);
 		min-width: 24px;
 		min-height: 24px;
 		display: flex;

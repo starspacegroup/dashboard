@@ -233,7 +233,7 @@
 		gap: 1rem;
 		padding: 1rem;
 		background: var(--surface);
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		transition: border-color var(--transition-fast) var(--ease-out);
 	}
 
@@ -276,7 +276,7 @@
 		font-weight: 600;
 		background: transparent;
 		color: var(--text-secondary);
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		cursor: pointer;
 		transition: all var(--transition-fast) var(--ease-out);
 	}
@@ -310,7 +310,7 @@
 		width: 100%;
 		padding: 0.875rem 1rem 0.875rem 3rem;
 		background: var(--background);
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		color: var(--text-primary);
 		font-size: 0.875rem;
 		transition: all var(--transition-fast) var(--ease-out);
@@ -353,7 +353,7 @@
 	}
 
 	.search-results {
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		max-height: 240px;
 		overflow-y: auto;
 		background: var(--surface);
@@ -407,7 +407,7 @@
 
 	.map-container {
 		width: 100%;
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		background: var(--surface-variant);
 		overflow: hidden;
 	}

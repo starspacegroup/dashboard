@@ -159,28 +159,22 @@
 	button {
 		background-color: var(--primary-color);
 		color: var(--surface);
-		border: 3px solid var(--primary-color);
+		border: 0;
 		padding: 0.5rem 1rem;
-		border-radius: 0;
+		border-radius: var(--radius-control);
 		cursor: pointer;
 		font-size: 0.875rem;
-		font-weight: 700;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		transition: all var(--transition-fast) var(--ease-out);
-		box-shadow: 3px 3px 0 var(--shadow-hover);
+		font-weight: 600;
+		transition: background-color var(--transition-fast) var(--ease-out),
+			transform var(--transition-fast) var(--ease-out);
 	}
 
 	button:hover {
-		background-color: var(--surface);
-		color: var(--primary-color);
-		transform: translate(2px, 2px);
-		box-shadow: 1px 1px 0 var(--shadow-hover);
+		background-color: var(--primary-color-hover);
 	}
 
 	button:active {
-		transform: translate(3px, 3px);
-		box-shadow: none;
+		transform: scale(0.97);
 	}
 
 	.github-signin-button {
@@ -231,20 +225,18 @@
 	.command-palette-button {
 		background-color: var(--surface);
 		color: var(--primary-color);
-		border: 3px solid var(--primary-color);
+		border: 1px solid var(--border);
 		padding: 0.2rem 0.6rem;
 		font-size: 1.1rem;
 		line-height: 1;
-		border-radius: 0;
-		box-shadow: 3px 3px 0 var(--shadow-hover);
+		border-radius: var(--radius-control);
+		font-weight: 600;
 		transition: all var(--transition-fast) var(--ease-out);
 	}
 
 	.command-palette-button:hover {
-		background-color: var(--primary-color);
-		color: var(--surface);
-		transform: translate(2px, 2px);
-		box-shadow: 1px 1px 0 var(--shadow-hover);
+		background-color: var(--primary-color-light);
+		border-color: var(--primary-color);
 	}
 
 	main {

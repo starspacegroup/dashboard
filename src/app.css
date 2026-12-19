@@ -19,6 +19,14 @@
 	--shadow-hover: rgba(0, 0, 0, 0.08);
 	--shadow-strong: rgba(0, 0, 0, 0.12);
 
+	/* Shape tokens: rounded cards, hairline borders, soft shadows. Every card,
+	   modal and control reads from these so the site stays one design. */
+	--radius-card: 0.875rem;
+	--radius-modal: 1rem;
+	--radius-control: 0.5rem;
+	--shadow-card: 0 1px 2px var(--shadow), 0 6px 20px var(--shadow);
+	--shadow-modal: 0 24px 64px rgba(0, 0, 0, 0.28), 0 4px 16px rgba(0, 0, 0, 0.12);
+
 	/* Theme toggle wears the colours of the theme it switches to */
 	--toggle-bg: #262626;
 	--toggle-text: #fafafa;
@@ -243,6 +251,12 @@ html {
 	color: var(--text-primary);
 }
 
+/* Base radius: components that draw their own shape override it; anything
+   that doesn't still matches the rest of the site. */
+button, input, select, textarea {
+	border-radius: var(--radius-control);
+}
+
 /* Form elements default styles */
 input, select, textarea {
 	background-color: var(--surface);
@@ -295,6 +309,10 @@ select {
 }
 
 /* Checkbox and radio button styling */
+input[type="radio"] {
+	border-radius: 50%;
+}
+
 input[type="checkbox"],
 input[type="radio"] {
 	width: 1.25rem;

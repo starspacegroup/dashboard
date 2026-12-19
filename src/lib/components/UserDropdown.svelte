@@ -142,7 +142,7 @@
 
 	.user-button {
 		background: transparent;
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		border-radius: 50%;
 		padding: 0;
 		cursor: pointer;

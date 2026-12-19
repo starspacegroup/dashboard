@@ -16,8 +16,7 @@
 
 <style>
 	.footer {
-		background: var(--surface);
-		border-top: 3px solid var(--primary-color);
+		background: transparent;
 		padding: 2rem 2rem 1.5rem;
 		margin-top: auto;
 		position: relative;

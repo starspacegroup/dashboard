@@ -580,7 +580,7 @@
 
 	.layout-card {
 		background: var(--surface-container);
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		border-radius: 10px;
 		padding: 1rem;
 		cursor: pointer;

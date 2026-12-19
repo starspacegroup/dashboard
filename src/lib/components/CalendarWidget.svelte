@@ -324,8 +324,8 @@
 		height: 36px;
 		min-width: 36px;
 		background: var(--surface);
-		border: 2px solid var(--border);
-		border-radius: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-control);
 		color: var(--text-primary);
 		cursor: pointer;
 		transition: all var(--transition-fast) var(--ease-out);
@@ -342,8 +342,8 @@
 		padding: 0.5rem 1rem;
 		min-width: 0;
 		background: var(--surface);
-		border: 2px solid var(--border);
-		border-radius: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-control);
 		color: var(--text-primary);
 		font-size: 0.875rem;
 		font-weight: 700;
@@ -405,8 +405,8 @@
 		justify-content: center;
 		padding: 0.25rem;
 		background: var(--surface);
-		border: 2px solid var(--border);
-		border-radius: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-control);
 		font-size: 0.8rem;
 		font-weight: 600;
 		color: var(--text-primary);
@@ -445,8 +445,8 @@
 		padding: 1rem;
 		min-width: 0;
 		background: var(--surface);
-		border: 2px solid var(--border);
-		border-radius: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-control);
 		color: var(--text-primary);
 		font-size: 0.8rem;
 		font-weight: 700;
@@ -483,8 +483,8 @@
 		padding: 1rem;
 		min-width: 0;
 		background: var(--surface);
-		border: 2px solid var(--border);
-		border-radius: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-control);
 		color: var(--text-primary);
 		font-size: 0.875rem;
 		font-weight: 700;

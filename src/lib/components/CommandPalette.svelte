@@ -202,6 +202,7 @@
 		right: 0;
 		bottom: 0;
 		background-color: var(--overlay);
+		backdrop-filter: blur(4px);
 		z-index: 9999;
 		display: flex;
 		justify-content: center;
@@ -211,29 +212,29 @@
 
 	.command-palette {
 		background-color: var(--surface);
-		border-radius: 0;
-		box-shadow: 8px 8px 0 var(--shadow-strong);
+		border-radius: var(--radius-modal);
+		box-shadow: var(--shadow-modal);
 		width: 100%;
-		max-width: 640px;
+		max-width: 680px;
 		max-height: 70vh;
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		border: 4px solid var(--primary-color);
+		border: 1px solid var(--border);
 	}
 
 	.search-container {
 		display: flex;
 		align-items: center;
-		padding: 1.25rem 1.5rem;
-		border-bottom: 3px solid var(--primary-color);
+		padding: 1.125rem 1.5rem;
+		border-bottom: 1px solid var(--border);
 		gap: 1rem;
 		position: relative;
 		background-color: var(--surface);
 	}
 
 	.search-icon {
-		font-size: 1.5rem;
+		font-size: 1.25rem;
 		color: var(--primary-color);
 	}
 
@@ -245,6 +246,7 @@
 		font-size: 1.05rem;
 		color: var(--text-primary);
 		font-family: inherit;
+		box-shadow: none;
 	}
 
 	.search-input::placeholder {
@@ -273,7 +275,7 @@
 	.commands-list {
 		flex: 1;
 		overflow-y: auto;
-		padding: 0.75rem;
+		padding: 0.5rem;
 	}
 
 	.commands-list::-webkit-scrollbar {
@@ -299,24 +301,24 @@
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: 0.875rem 1.25rem;
-		border: 2px solid transparent;
-		border-radius: 0;
+		padding: 0.7rem 1rem;
+		border: 0;
+		border-radius: var(--radius-control);
 		background: transparent;
 		cursor: pointer;
-		transition: all 100ms cubic-bezier(0.4, 0, 0.2, 1);
+		transition: background-color var(--transition-fast) var(--ease-out);
 		text-align: left;
 		gap: 1rem;
 		position: relative;
 	}
 
-	.command-item:hover,
+	.command-item:hover {
+		background-color: var(--surface-hover);
+	}
+
 	.command-item.selected {
-		background-color: var(--primary-color);
-		color: var(--surface);
-		border-color: var(--primary-color);
-		box-shadow: 4px 4px 0 var(--shadow-hover);
-		transform: translate(-2px, -2px);
+		background-color: var(--primary-color-light);
+		box-shadow: inset 3px 0 0 var(--primary-color);
 	}
 
 	.command-main {
@@ -332,9 +334,8 @@
 		transition: color var(--transition-fast) var(--ease-out);
 	}
 
-	.command-item:hover .command-name,
 	.command-item.selected .command-name {
-		color: var(--surface);
+		color: var(--primary-color);
 	}
 
 	.command-description {
@@ -346,28 +347,21 @@
 		transition: color var(--transition-fast) var(--ease-out);
 	}
 
-	.command-item:hover .command-description,
-	.command-item.selected .command-description {
-		color: var(--surface);
-		opacity: 0.9;
-	}
 
 	.command-shortcut {
 		font-size: 0.75rem;
 		color: var(--text-secondary);
 		padding: 0.375rem 0.625rem;
 		background-color: var(--surface-variant);
-		border-radius: 0;
+		border-radius: 0.375rem;
 		font-family: monospace;
 		font-weight: 600;
-		border: 2px solid var(--border);
-		transition: all 100ms cubic-bezier(0.4, 0, 0.2, 1);
+		border: 1px solid var(--border);
 	}
 
-	.command-item:hover .command-shortcut,
 	.command-item.selected .command-shortcut {
 		background-color: var(--surface);
-		border-color: var(--surface);
+		border-color: var(--primary-color);
 		color: var(--primary-color);
 	}
 
@@ -403,8 +397,8 @@
 
 	.footer {
 		border-top: 1px solid var(--border);
-		padding: 1rem 1.5rem;
-		background: linear-gradient(to bottom, transparent, var(--surface-variant));
+		padding: 0.75rem 1.5rem;
+		background: var(--surface-variant);
 	}
 
 	.footer-hint {
@@ -425,13 +419,6 @@
 		font-weight: 600;
 		border: 1px solid var(--border);
 		margin-right: 0.375rem;
-		box-shadow: 0 2px 0 var(--border);
-		transition: all var(--transition-fast) var(--ease-out);
-	}
-
-	kbd:hover {
-		transform: translateY(-1px);
-		box-shadow: 0 3px 0 var(--border);
 	}
 
 	/* Mobile optimizations */

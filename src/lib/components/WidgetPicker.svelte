@@ -301,6 +301,7 @@
 		right: 0;
 		bottom: 0;
 		background-color: var(--overlay);
+		backdrop-filter: blur(4px);
 		z-index: 9999;
 		display: flex;
 		align-items: center;
@@ -310,57 +311,56 @@
 
 	.widget-picker {
 		background-color: var(--surface);
-		border-radius: 0;
-		box-shadow: 8px 8px 0 var(--shadow-strong);
+		border-radius: var(--radius-modal);
+		box-shadow: var(--shadow-modal);
 		width: 100%;
-		max-width: 640px;
+		max-width: 680px;
 		max-height: 85vh;
 		display: flex;
 		flex-direction: column;
 		overflow: hidden;
-		border: 4px solid var(--primary-color);
+		border: 1px solid var(--border);
 	}
 
 	.header {
 		display: flex;
 		align-items: center;
 		justify-content: space-between;
-		padding: 1.5rem 1.75rem;
-		border-bottom: 3px solid var(--primary-color);
+		padding: 1.125rem 1.5rem;
+		border-bottom: 1px solid var(--border);
 		background: var(--surface);
 	}
 
 	.header h2 {
 		margin: 0;
-		font-size: 1.35rem;
-		font-weight: 900;
-		color: var(--primary-color);
-		letter-spacing: -0.025em;
+		font-size: 1.15rem;
+		font-weight: 700;
+		color: var(--text-primary);
+		letter-spacing: 0.01em;
 		text-transform: uppercase;
 	}
 
 	.close-btn {
 		background: var(--surface);
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		color: var(--text-secondary);
 		cursor: pointer;
 		padding: 0.5rem;
 		display: flex;
 		align-items: center;
 		justify-content: center;
-		border-radius: 0;
+		border-radius: var(--radius-control);
 		transition: all 100ms cubic-bezier(0.4, 0, 0.2, 1);
 		min-width: 36px;
 		min-height: 36px;
-		box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.2);
+		box-shadow: var(--shadow-card);
 	}
 
 	.close-btn:hover {
 		background-color: var(--primary-color);
 		color: var(--surface);
 		border-color: var(--primary-color);
-		transform: translate(2px, 2px);
-		box-shadow: 1px 1px 0 rgba(0, 0, 0, 0.2);
+		box-shadow: var(--shadow-card);
 	}
 
 	.close-btn:active {
@@ -385,8 +385,8 @@
 	}
 
 	.section-selector select {
-		padding: 0.625rem 1rem;
-		border: 2px solid var(--border);
+		padding: 0.625rem 2.25rem 0.625rem 1rem;
+		border: 1px solid var(--border);
 		border-radius: 0.5rem;
 		background-color: var(--surface);
 		color: var(--text-primary);
@@ -398,20 +398,20 @@
 
 	.section-selector select:hover {
 		border-color: var(--primary-color);
-		box-shadow: 3px 3px 0 rgba(0, 0, 0, 0.2);
+		box-shadow: var(--shadow-card);
 	}
 
 	.section-selector select:focus {
 		outline: none;
 		border-color: var(--primary-color);
-		box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.2);
+		box-shadow: var(--shadow-card);
 	}
 
 	.search-container {
 		display: flex;
 		align-items: center;
 		padding: 1.25rem 1.75rem;
-		border-bottom: 3px solid var(--border);
+		border-bottom: 1px solid var(--border);
 		gap: 1rem;
 		position: relative;
 	}
@@ -496,21 +496,21 @@
 		gap: 1.25rem;
 		padding: 1.125rem 1.25rem;
 		background-color: transparent;
-		border: 2px solid transparent;
-		border-radius: 0;
+		border: 0;
+		border-radius: var(--radius-control);
 		cursor: pointer;
 		transition: all 100ms cubic-bezier(0.4, 0, 0.2, 1);
 		text-align: left;
 		position: relative;
 	}
 
-	.widget-item:hover,
+	.widget-item:hover {
+		background-color: var(--surface-hover);
+	}
+
 	.widget-item.selected {
-		background-color: var(--primary-color);
-		color: var(--surface);
-		border-color: var(--primary-color);
-		box-shadow: 4px 4px 0 rgba(0, 0, 0, 0.2);
-		transform: translate(-2px, -2px);
+		background-color: var(--primary-color-light);
+		box-shadow: inset 3px 0 0 var(--primary-color);
 	}
 
 	.widget-icon {
@@ -532,9 +532,8 @@
 		transition: color 100ms cubic-bezier(0.4, 0, 0.2, 1);
 	}
 
-	.widget-item:hover .widget-title,
 	.widget-item.selected .widget-title {
-		color: var(--surface);
+		color: var(--primary-color);
 	}
 
 	.widget-description {
@@ -545,7 +544,7 @@
 
 	.footer {
 		padding: 1rem 1.75rem;
-		border-top: 3px solid var(--border);
+		border-top: 1px solid var(--border);
 		background: var(--surface);
 	}
 
@@ -562,8 +561,8 @@
 		display: inline-block;
 		padding: 0.25rem 0.5rem;
 		background-color: var(--surface-variant);
-		border: 2px solid var(--border);
-		border-radius: 0;
+		border: 1px solid var(--border);
+		border-radius: var(--radius-control);
 		font-size: 0.7rem;
 		font-weight: 600;
 		line-height: 1;

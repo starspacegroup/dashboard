@@ -889,7 +889,7 @@
 		background: transparent;
 		border-radius: 0.875rem 0.875rem 0 0;
 		position: relative; /* anchors the alert panel directly beneath the header */
-		padding: 1rem 0.75rem;
+		padding: 0.875rem 0.875rem 0.5rem;
 		display: flex;
 		flex-wrap: wrap;
 		justify-content: space-between;
@@ -1037,7 +1037,7 @@
 	}
 
 	.widget-content {
-		padding: 1.25rem;
+		padding: 0.5rem 1.125rem 1.125rem;
 		overflow-x: auto;
 		overflow-y: visible;
 	}

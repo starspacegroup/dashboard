@@ -261,14 +261,15 @@
 
 	.modal-container {
 		background: var(--surface);
-		border: 3px solid var(--border);
+		border: 1px solid var(--border);
+		border-radius: var(--radius-modal);
 		width: 100%;
 		max-width: 600px;
 		max-height: 90vh;
 		overflow-y: auto;
 		position: relative;
 		animation: slideUp 0.3s ease-out;
-		box-shadow: 0 0 20px var(--shadow);
+		box-shadow: var(--shadow-modal);
 	}
 
 	@keyframes slideUp {
@@ -309,9 +310,10 @@
 
 		.modal-container {
 			max-width: 100%;
+			border-radius: var(--radius-modal) var(--radius-modal) 0 0;
 			max-height: 85vh;
 			border: none;
-			border-top: 3px solid var(--border);
+			border-top: 1px solid var(--border);
 			animation: slideUpMobile 0.3s ease-out;
 		}
 
@@ -334,7 +336,7 @@
 		align-items: center;
 		justify-content: space-between;
 		padding: 1.5rem;
-		border-bottom: 3px solid var(--border);
+		border-bottom: 1px solid var(--border);
 	}
 
 	.modal-title {
@@ -400,7 +402,7 @@
 		font-weight: 600;
 		background: var(--surface-variant);
 		color: var(--text-secondary);
-		border: 2px solid var(--border);
+		border: 1px solid var(--border);
 		cursor: pointer;
 		transition: all var(--transition-fast) var(--ease-out);
 		display: flex;
