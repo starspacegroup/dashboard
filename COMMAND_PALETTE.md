@@ -122,3 +122,7 @@ Highlight any **Go to widget** row and a card above the list mirrors that widget
 (inert, ids stripped, iframes removed, collapsed widgets shown open) and re-clones every second while it is on
 screen, skipping the swap when nothing changed. It is a snapshot of what the widget shows, not a second
 instance, so it costs no extra requests.
+
+### Weather widgets in the live view
+
+A weather widget is tall, and its reading sits below the live view's 240px fold. Its data may also be unloaded while it is collapsed. So for a highlighted weather widget the palette shows the same card as a place preview ("Weather now"), loaded from the widget's own location. It has no add buttons. Readings are cleared each time the palette opens, so they are fresh.

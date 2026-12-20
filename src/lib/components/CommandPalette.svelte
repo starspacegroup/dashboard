@@ -199,10 +199,23 @@
 	let liveTimer: ReturnType<typeof setInterval> | undefined;
 	let lastLiveHtml = '';
 
-	$: activeWidgetId =
-		!activePlace && filteredCommands[selectedIndex]?.id.startsWith('widget:')
-			? filteredCommands[selectedIndex].id.slice('widget:'.length)
-			: '';
+	$: highlightedWidgetId = filteredCommands[selectedIndex]?.id.startsWith('widget:')
+		? filteredCommands[selectedIndex].id.slice('widget:'.length)
+		: '';
+
+	// A weather widget is tall: its reading sits below a clipped mirror's fold, and
+	// its own data may not be loaded when it is collapsed. Show the reading itself,
+	// from its location, in the same card a place preview uses.
+	$: widgetPlace = !activePlace
+		? ($widgets.find((w) => w.id === highlightedWidgetId && w.type === 'weather')?.config
+				?.location as Place | undefined)
+		: undefined;
+	$: if (isOpen && widgetPlace && typeof widgetPlace.lat === 'number') void loadPreview(widgetPlace);
+	$: if (!isOpen) previews = new Map(); // fresh readings each time the palette opens
+	$: cardPlace = activePlace ?? (widgetPlace && typeof widgetPlace.lat === 'number' ? widgetPlace : undefined);
+	$: cardPreview = cardPlace ? previews.get(placeKey(cardPlace)) : undefined;
+
+	$: activeWidgetId = !activePlace && !cardPlace ? highlightedWidgetId : '';
 
 	function renderLive() {
 		if (!liveFrame || !activeWidgetId) return;
@@ -341,26 +354,26 @@
 				<div class="escape-hint">ESC</div>
 			</div>
 
-			{#if activePlace}
+			{#if cardPlace}
 				<div class="place-preview" aria-live="polite">
 					<div class="place-preview-head">
-						<span class="place-preview-name">{activePlace.displayName}</span>
-						<span class="place-preview-tag">Weather preview</span>
+						<span class="place-preview-name">{cardPlace.displayName ?? cardPlace.name}</span>
+						<span class="place-preview-tag">{activePlace ? 'Weather preview' : 'Weather now'}</span>
 					</div>
-					{#if activePreview && activePreview !== 'error'}
+					{#if cardPreview && cardPreview !== 'error'}
 						<div class="place-preview-body">
-							<span class="place-preview-temp">{shown(activePreview.temperature)}</span>
+							<span class="place-preview-temp">{shown(cardPreview.temperature)}</span>
 							<span class="place-preview-detail">
-								<span class="place-preview-desc">{activePreview.description}</span>
+								<span class="place-preview-desc">{cardPreview.description}</span>
 								<span>
-									{#if activePreview.high !== null && activePreview.low !== null}H {shown(activePreview.high)} · L {shown(activePreview.low)} · {/if}Feels {shown(activePreview.feelsLike)} · {activePreview.humidity}% humidity · {activePreview.windSpeed} mph
+									{#if cardPreview.high !== null && cardPreview.low !== null}H {shown(cardPreview.high)} · L {shown(cardPreview.low)} · {/if}Feels {shown(cardPreview.feelsLike)} · {cardPreview.humidity}% humidity · {cardPreview.windSpeed} mph
 								</span>
 							</span>
 						</div>
-					{:else if activePreview === 'error'}
+					{:else if cardPreview === 'error'}
 						<div class="place-preview-body place-preview-muted">
 							Couldn't load the weather.
-							<button type="button" class="place-btn" on:click={() => activePlace && loadPreview(activePlace)}>Retry</button>
+							<button type="button" class="place-btn" on:click={() => cardPlace && loadPreview(cardPlace)}>Retry</button>
 						</div>
 					{:else}
 						<div class="place-preview-body" aria-label="Loading weather">
@@ -371,6 +384,7 @@
 							</span>
 						</div>
 					{/if}
+					{#if activePlace}
 					<div class="place-preview-actions">
 						{#if activePlaceCmd?.existingWidgetId}
 							<button type="button" class="place-btn primary" on:click={() => openPlace(activePlace, activePlaceCmd?.existingWidgetId)}>Go to widget</button>
@@ -379,6 +393,7 @@
 							<button type="button" class="place-btn primary" on:click={() => openPlace(activePlace, undefined)}>Add weather widget</button>
 						{/if}
 					</div>
+					{/if}
 				</div>
 			{:else if activeWidgetId}
 				<div class="live-view">
