@@ -192,7 +192,6 @@
 	$: activePlaceCmd =
 		filteredCommands[selectedIndex]?.place ? filteredCommands[selectedIndex] : placeRows[0];
 	$: activePlace = activePlaceCmd?.place;
-	$: activePreview = activePlace ? previews.get(placeKey(activePlace)) : undefined;
 
 	// ── Live view: a mirror of the highlighted widget, refreshed while it's up ──
 	let liveFrame: HTMLDivElement | undefined;
