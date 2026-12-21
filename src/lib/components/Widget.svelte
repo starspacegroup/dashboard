@@ -3,6 +3,7 @@
 	import { widgets, isDraggingAny } from '$lib/stores/widgets';
 	import { liveTitles } from '$lib/stores/liveTitles';
 	import type { LiveTitle } from '$lib/stores/liveTitles';
+	import { dialog } from '$lib/stores/dialog';
 	import { widgetAlerts, alertColorFor } from '$lib/stores/widgetAlerts';
 	import { createEventDispatcher, onDestroy } from 'svelte';
 	import AlertIcon from './AlertIcon.svelte';
@@ -433,10 +434,14 @@
 		widgets.toggleCollapse(widget.id);
 	}
 
-	function deleteWidget() {
-		if (confirm(`Are you sure you want to delete ${widget.title}?`)) {
-			widgets.removeWidget(widget.id);
-		}
+	async function deleteWidget() {
+		const ok = await dialog.confirm({
+			title: `Delete ${widget.title}?`,
+			message: 'This removes the widget and its settings from your dashboard.',
+			confirmLabel: 'Delete',
+			tone: 'danger'
+		});
+		if (ok) widgets.removeWidget(widget.id);
 	}
 
 	$: if (typeof window !== 'undefined') {

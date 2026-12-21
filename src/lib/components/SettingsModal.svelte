@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { browser } from '$app/environment';
 	import LocationPicker from './LocationPicker.svelte';
+	import { dialog } from '$lib/stores/dialog';
 	import { requestAndSaveLocation } from '$lib/utils/geolocation';
 	import { analyticsConnection, isAnalyticsConnected } from '$lib/stores/analyticsConnection';
 	import { gridColumns, MIN_GRID_COLUMNS, MAX_GRID_COLUMNS } from '$lib/stores/widgets';
@@ -109,13 +110,15 @@
 		window.dispatchEvent(new CustomEvent('browser-location-revoked'));
 		
 		// We can't programmatically revoke browser permissions, so guide the user
-		alert(
-			'To revoke location access:\n\n' +
-			'1. Click the lock icon (🔒) in your browser\'s address bar\n' +
-			'2. Find "Location" in the permissions list\n' +
-			'3. Change it to "Block" or "Ask"\n\n' +
-			'Then refresh this page.'
-		);
+		void dialog.alert({
+			title: 'Revoke location access',
+			message:
+				'1. Click the lock icon (🔒) in your browser\'s address bar\n' +
+				'2. Find "Location" in the permissions list\n' +
+				'3. Change it to "Block" or "Ask"\n\n' +
+				'Then refresh this page.',
+			confirmLabel: 'Got it'
+		});
 	}
 
 	// Handle location selection from picker - auto-save

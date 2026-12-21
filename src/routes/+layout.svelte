@@ -3,6 +3,7 @@
 	import { theme } from '$lib/stores/theme';
 	import { page } from '$app/stores';
 	import CommandPalette from '$lib/components/CommandPalette.svelte';
+	import DialogHost from '$lib/components/DialogHost.svelte';
 	import WeatherWidgetSettings from '$lib/components/WeatherWidgetSettings.svelte';
 	import CloudflareWidgetSettings from '$lib/components/CloudflareWidgetSettings.svelte';
 	import NebulaKitWidgetSettings from '$lib/components/NebulaKitWidgetSettings.svelte';
@@ -54,6 +55,7 @@
 </script>
 
 <CommandPalette isOpen={commandPaletteOpen} onClose={handleCommandPaletteClose} />
+<DialogHost />
 
 <WeatherWidgetSettings
 	isOpen={$weatherSettings.isOpen}

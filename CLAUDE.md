@@ -165,6 +165,7 @@ rest follows the theme.
 - `src/lib/stores/widgets.ts` - Widget/section state
 - `src/lib/stores/clock.ts` - The one clock for date/time displays: `clockSecond` (1s) and `clockMinute` (on the minute), both fed by a single interval that exists only while something subscribes. Read time from these; never start a per-widget `setInterval` for a clock, a date or a "today" rollover
 - `src/lib/stores/commands.ts` - Command palette actions
+- `src/lib/stores/dialog.ts` + `DialogHost.svelte` (mounted once in the root layout) - The app's own `alert`/`confirm`/`prompt`: `await dialog.confirm({ title, message, confirmLabel, tone: 'danger' })` → boolean, `dialog.alert(...)`, `dialog.prompt(...)` → string or null. Never call the browser's `alert()`/`confirm()`/`prompt()` — ESLint's `no-alert` fails the build. Every promise always settles (Escape/backdrop/Cancel give `undefined`/`false`/`null`), calls queue and show one at a time, a danger confirm starts focus on Cancel, Escape closes only the dialog, focus returns to what opened it, and phones get a bottom sheet. Text is plain (newlines kept, never HTML)
 - `src/lib/stores/weatherSettings.ts` - Weather widget configuration modal
 
 ### Global Styles

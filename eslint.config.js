@@ -18,6 +18,8 @@ export default [
 			}
 		},
 		rules: {
+			// Browser dialogs are replaced by $lib/stores/dialog (DialogHost).
+			'no-alert': 'error',
 			'@typescript-eslint/no-unused-vars': ['error', {
 				argsIgnorePattern: '^_',
 				varsIgnorePattern: '^_',
