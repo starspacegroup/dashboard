@@ -1002,6 +1002,7 @@ const DEV_WIDGETS = [
 		size: { width: 0, height: 520 },
 		config: { nebulakit: { siteId: 'dev-preview-site', view: 'overview', days: 7 } }
 	},
+	{ id: 'dev-stats-summary', type: 'stats-summary', title: 'Stats Summary', section: 3, order: 5, size: { width: 0, height: 420 } },
 	{ id: 'dev-gh-projects', type: 'github-projects', title: 'GitHub Projects', section: 3, order: 2, size: { width: 0, height: 420 } },
 	{ id: 'dev-gh-prs', type: 'github-pull-requests', title: 'Pull Requests', section: 3, order: 3, size: { width: 0, height: 420 } },
 	{ id: 'dev-org-projects', type: 'organization-projects', title: 'Organization Projects', section: 3, order: 4, size: { width: 0, height: 420 } }

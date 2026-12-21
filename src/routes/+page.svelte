@@ -12,6 +12,7 @@
 	import GoogleAnalyticsWidget from '$lib/components/GoogleAnalyticsWidget.svelte';
 	import CloudflareWidget from '$lib/components/CloudflareWidget.svelte';
 	import NebulaKitWidget from '$lib/components/NebulaKitWidget.svelte';
+	import StatsSummaryWidget from '$lib/components/StatsSummaryWidget.svelte';
 	import SpotifyWidget from '$lib/components/SpotifyWidget.svelte';
 	import InternetHealthWidget from '$lib/components/InternetHealthWidget.svelte';
 	import SpacetimeClockWidget from '$lib/components/SpacetimeClockWidget.svelte';
@@ -40,6 +41,7 @@
 		GoogleAnalyticsWidget,
 		CloudflareWidget,
 		NebulaKitWidget,
+		StatsSummaryWidget,
 		SpotifyWidget,
 		InternetHealthWidget,
 		SpacetimeClockWidget

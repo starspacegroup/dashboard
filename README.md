@@ -27,6 +27,9 @@ Pages.
   audience, growth and Cloudflare plan usage — the same numbers as its own
   admin dashboard, read-only. **One click:** press *Add to StarSpace Dashboard* on
   the site's Admin → Analytics page, confirm, done (see below)
+- 🧮 **Stats Summary Widget**: One compact card with the key numbers from every
+  Analytics, Cloudflare and NebulaKit widget on your dashboard. It needs no setup:
+  it uses those widgets' own connections and time windows.
 - 📊 **Google Analytics Widget**: Connect a GA4 property for realtime and
   historical traffic (needs `GA_OAUTH_CLIENT_ID`/`GA_OAUTH_CLIENT_SECRET`)
 - 🪙 **Crypto Widget**: Spot price and chart for any CoinGecko-listed coin

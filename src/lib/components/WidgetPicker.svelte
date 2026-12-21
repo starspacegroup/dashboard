@@ -98,6 +98,12 @@
 			icon: '🌌'
 		},
 		{
+			type: 'stats-summary',
+			title: 'Stats Summary',
+			description: 'Key numbers from your Analytics, Cloudflare and NebulaKit widgets in one place',
+			icon: '🧮'
+		},
+		{
 			type: 'spotify',
 			title: 'Spotify',
 			description: 'Now playing on the connected Spotify account',

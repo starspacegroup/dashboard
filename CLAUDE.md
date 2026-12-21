@@ -131,6 +131,15 @@ rather than silently emptying the list.
     4. Free zones cap `httpRequestsAdaptiveGroups` at a **1-day** range; `fetchZoneBreakdown` retries with a 24h window and returns `windowDays` so the client can say so.
   - Verify query changes against the live schema before shipping — the datasets are introspectable (`{ __schema { types { name } } }`, `AccountKvStorageAdaptiveGroupsDimensions`, …).
 
+### Stats Summary widget
+`StatsSummaryWidget.svelte` has no settings or connection of its own. It reads the widget list, and for every
+Analytics, Cloudflare and NebulaKit widget on the page it calls the same API route with that widget's own
+connection and window (`days`), then shows up to four stats per source. The number picking and formatting is
+pure code in `utils/statsDigest.ts` (tested); the component only fetches. Each source refetches only when its
+own request changes, plus every 5 min while the tab is visible, and a late answer for a changed or removed
+source is dropped. A source widget that is not fully connected shows a note; a header click scrolls to it.
+It adds no server code, so the routes' 5-min caches mean it costs little extra upstream.
+
 ### Spacetime Clock widget
 `SpacetimeClockWidget.svelte` draws the two rings of <https://clock.starspace.group> for the widget's own
 `config.location` or the dashboard location, entirely client-side (no API route, no connection, nothing synced
@@ -176,7 +185,7 @@ rest follows the theme.
 `npm run dev` skips GitHub sign-in: `src/lib/server/devPreview.ts` hands out a
 fake session, `devHandle.ts` answers the credential-gated APIs from
 `devFixtures.ts`, and the dashboard opens on a seeded layout with one widget of
-every type — **all fifteen carrying sample data**. A `DEV PREVIEW · SAMPLE DATA`
+every type — **all sixteen carrying sample data**. A `DEV PREVIEW · SAMPLE DATA`
 badge sits in the header the whole time.
 
 - **Getting in:** on a loopback host the preview is just on, no click. Anywhere
