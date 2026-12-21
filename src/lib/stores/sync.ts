@@ -263,6 +263,11 @@ export function startSync(currentUserId: string): () => void {
 		document.removeEventListener('visibilitychange', onVisible);
 		window.removeEventListener('dashboard-state-changed', onChanged);
 		if (pushTimer) clearTimeout(pushTimer);
+		pushTimer = null;
+		// A change still waiting out its debounce must not be dropped, and
+		// `pushPending` must not stay set — pull() skips while it is, so a
+		// restarted sync would never pull until the next edit.
+		if (pushPending) void push();
 	};
 }
 
