@@ -123,10 +123,11 @@ Highlight any **Go to widget** row and a card above the list mirrors that widget
 screen, skipping the swap when nothing changed. It is a snapshot of what the widget shows, not a second
 instance, so it costs no extra requests.
 
-### Weather widgets in the live view
+### Weather previews are the full widget
 
-A highlighted weather widget shows a mini copy of the real widget (orb, moon, forecast icons, graph, header), scaled to 60% with CSS `zoom`, beside a text card with the current reading ("Weather now"). The mirror refreshes every second like any live view. The card loads the reading from the widget's own location through the light preview endpoint. It has no add buttons, and readings are cleared each time the palette opens.
+A searched place, or a highlighted weather widget, shows the whole weather widget (header, globe with sun and moon, forecast icons and graph) at 80% scale, with the globe on the left and the forecast on the right. There is no separate text card.
 
-### Place previews are the full widget too
-
-Typing a place shows the same mini widget beside the reading. A place that is already on the dashboard mirrors that widget. A new place gets a real, inert weather widget built from its location (id `preview-<lat>,<lon>`, nothing saved). Its full forecast takes a moment to load, so the text card loads first. The preview widgets' cached forecasts are removed when the palette closes.
+- A place (or widget) already on the dashboard mirrors the real widget, refreshed every second. The mirror's CSS puts its forecast beside the globe.
+- A new place gets a real, inert `WeatherWidget` built from its location (id `preview-<lat>,<lon>`, nothing saved) with the `sideBySide` prop, which sizes the globe to half the width. Its full forecast takes a moment to load. Cached forecasts under that id are removed when the palette closes.
+- A place gets "Go to widget" / "Add another" / "Add weather widget" buttons under the preview.
+- `/api/weather/preview` is no longer used by the palette.

@@ -14,6 +14,8 @@
 	import { moonPhase as moonPhaseStore, computeMoonPhase } from '$lib/stores/moonPhase';
 
 	export let widget: Widget;
+	/** Globe on the left, forecast on the right (the command palette's preview). */
+	export let sideBySide = false;
 
 	// Make cache key unique per widget instance
 	$: WEATHER_CACHE_KEY = `dashboard-weather-data-${widget.id}`;
@@ -1126,7 +1128,8 @@
 		if (!browser || !containerElement) return;
 		
 		// Get the available width of the parent container
-		const availableWidth = containerElement.clientWidth;
+		// Side by side, the globe gets its half of the width.
+		const availableWidth = sideBySide ? containerElement.clientWidth / 2 : containerElement.clientWidth;
 		containerWidth = availableWidth;
 		
 		// Calculate optimal earth size
@@ -1960,7 +1963,7 @@
 	}
 </script>
 
-<div class="weather-widget" class:loaded={hasLocationData} bind:this={containerElement}>
+<div class="weather-widget" class:loaded={hasLocationData} class:side-by-side={sideBySide} bind:this={containerElement}>
 	{#if hasLocationData}
 	<!-- Temperature Unit Toggle Switch -->
 	<!-- Celestial System Container (centers everything together) -->
@@ -2507,6 +2510,23 @@
 		padding: 0.5rem 1rem 0.75rem;
 		position: relative;
 		overflow: visible;
+	}
+
+	.weather-widget.side-by-side {
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		gap: 1.5rem;
+	}
+
+	.weather-widget.side-by-side .forecast-container {
+		width: auto;
+		flex: 1 1 0;
+		min-width: 0;
+	}
+
+	.weather-widget.side-by-side .celestial-container {
+		flex: none;
 	}
 
 	/* Debug Weather Condition Dropdown */

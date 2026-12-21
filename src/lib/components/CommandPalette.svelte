@@ -73,23 +73,10 @@
 	}
 
 	// ── Place lookup: type a city, see its weather, add it or jump to it ──
-	interface Preview {
-		temperature: number;
-		feelsLike: number;
-		humidity: number;
-		windSpeed: number;
-		high: number | null;
-		low: number | null;
-		description: string;
-		condition: string;
-	}
-
 	let places: Place[] = [];
-	let previews = new Map<string, Preview | 'error'>();
 	let lookupTimer: ReturnType<typeof setTimeout> | undefined;
 	let lookupSeq = 0;
 	let lookingUp = false;
-	let useCelsius = false;
 
 	const placeKey = (p: { lat: number; lon: number }) => `${p.lat},${p.lon}`;
 
@@ -119,29 +106,6 @@
 			places = [];
 		}
 		lookingUp = false;
-		places.forEach((p) => void loadPreview(p));
-	}
-
-	// Light endpoint (current conditions only), one automatic retry, and a
-	// failure is never remembered: picking the place again tries again.
-	async function loadPreview(place: Place, retry = true) {
-		const key = placeKey(place);
-		const known = previews.get(key);
-		if (known && known !== 'error') return;
-		previews.delete(key);
-		try {
-			const res = await fetch(`/api/weather/preview?lat=${place.lat}&lon=${place.lon}`);
-			if (!res.ok) throw new Error(String(res.status));
-			previews.set(key, (await res.json()) as Preview);
-			previews = previews;
-		} catch {
-			if (retry) {
-				setTimeout(() => void loadPreview(place, false), 700);
-			} else {
-				previews.set(key, 'error');
-				previews = previews;
-			}
-		}
 	}
 
 	function addPlaceWidget(place: Place) {
@@ -186,10 +150,6 @@
 		scheduleLookup();
 	}
 
-	$: if (isOpen && typeof localStorage !== 'undefined') {
-		useCelsius = localStorage.getItem('dashboard-temp-unit-global') === 'celsius';
-	}
-
 	// The preview follows the highlighted place, else the first one found.
 	$: activePlaceCmd =
 		filteredCommands[selectedIndex]?.place ? filteredCommands[selectedIndex] : placeRows[0];
@@ -204,24 +164,18 @@
 		? filteredCommands[selectedIndex].id.slice('widget:'.length)
 		: '';
 
-	// A weather widget is tall: its reading sits below a clipped mirror's fold, and
-	// its own data may not be loaded when it is collapsed. Show the reading itself,
-	// from its location, in the same card a place preview uses.
+	// A highlighted weather widget (or a searched place) is shown as a mini weather widget.
 	$: widgetPlace = !activePlace
 		? ($widgets.find((w) => w.id === highlightedWidgetId && w.type === 'weather')?.config
 				?.location as Place | undefined)
 		: undefined;
-	$: if (isOpen && widgetPlace && typeof widgetPlace.lat === 'number') void loadPreview(widgetPlace);
-	$: if (!isOpen) previews = new Map(); // fresh readings each time the palette opens
+	$: weatherView = !!activePlace || (!!widgetPlace && typeof widgetPlace.lat === 'number');
 	// Preview widgets cache their forecast under their own throwaway id; don't keep those.
 	$: if (!isOpen && typeof localStorage !== 'undefined') {
 		Object.keys(localStorage)
 			.filter((k) => k.startsWith('dashboard-weather-data-preview-'))
 			.forEach((k) => localStorage.removeItem(k));
 	}
-	$: cardPlace = activePlace ?? (widgetPlace && typeof widgetPlace.lat === 'number' ? widgetPlace : undefined);
-	$: cardPreview = cardPlace ? previews.get(placeKey(cardPlace)) : undefined;
-
 	// A place already on the dashboard mirrors that widget; a new place gets a real
 	// (inert) weather widget of its own, so the preview is the full thing either way.
 	$: activeWidgetId = activePlace ? (activePlaceCmd?.existingWidgetId ?? '') : highlightedWidgetId;
@@ -257,10 +211,6 @@
 	} else if (liveTimer) {
 		clearInterval(liveTimer);
 		liveTimer = undefined;
-	}
-
-	function shown(f: number): string {
-		return useCelsius ? `${Math.round(((f - 32) * 5) / 9)}°C` : `${Math.round(f)}°F`;
 	}
 
 	function executeCommand(command: Command) {
@@ -364,56 +314,28 @@
 				<div class="escape-hint">ESC</div>
 			</div>
 
-			{#if cardPlace}
-				<div class="place-preview" class:has-mirror={!!activeWidgetId || !!previewWidget} aria-live="polite">
+			{#if weatherView}
+				<div class="place-preview mini" aria-live="polite">
 					{#if activeWidgetId}
 						<div class="live-view-frame weather-frame" bind:this={liveFrame}></div>
 					{:else if previewWidget}
 						{#key previewWidget.id}
 							<div class="live-view-frame weather-frame" inert>
 								<Widget widget={previewWidget}>
-									<WeatherWidget widget={previewWidget} />
+									<WeatherWidget widget={previewWidget} sideBySide />
 								</Widget>
 							</div>
 						{/key}
 					{/if}
-					<div class="place-preview-head">
-						<span class="place-preview-name">{cardPlace.displayName ?? cardPlace.name}</span>
-						<span class="place-preview-tag">{activePlace ? 'Weather preview' : 'Weather now'}</span>
-					</div>
-					{#if cardPreview && cardPreview !== 'error'}
-						<div class="place-preview-body">
-							<span class="place-preview-temp">{shown(cardPreview.temperature)}</span>
-							<span class="place-preview-detail">
-								<span class="place-preview-desc">{cardPreview.description}</span>
-								<span>
-									{#if cardPreview.high !== null && cardPreview.low !== null}H {shown(cardPreview.high)} · L {shown(cardPreview.low)} · {/if}Feels {shown(cardPreview.feelsLike)} · {cardPreview.humidity}% humidity · {cardPreview.windSpeed} mph
-								</span>
-							</span>
-						</div>
-					{:else if cardPreview === 'error'}
-						<div class="place-preview-body place-preview-muted">
-							Couldn't load the weather.
-							<button type="button" class="place-btn" on:click={() => cardPlace && loadPreview(cardPlace)}>Retry</button>
-						</div>
-					{:else}
-						<div class="place-preview-body" aria-label="Loading weather">
-							<span class="skeleton skeleton-temp"></span>
-							<span class="place-preview-detail">
-								<span class="skeleton skeleton-line"></span>
-								<span class="skeleton skeleton-line short"></span>
-							</span>
-						</div>
-					{/if}
 					{#if activePlace}
-					<div class="place-preview-actions">
-						{#if activePlaceCmd?.existingWidgetId}
-							<button type="button" class="place-btn primary" on:click={() => openPlace(activePlace, activePlaceCmd?.existingWidgetId)}>Go to widget</button>
-							<button type="button" class="place-btn" on:click={() => openPlace(activePlace, undefined, true)}>Add another</button>
-						{:else}
-							<button type="button" class="place-btn primary" on:click={() => openPlace(activePlace, undefined)}>Add weather widget</button>
-						{/if}
-					</div>
+						<div class="place-preview-actions">
+							{#if activePlaceCmd?.existingWidgetId}
+								<button type="button" class="place-btn primary" on:click={() => openPlace(activePlace, activePlaceCmd?.existingWidgetId)}>Go to widget</button>
+								<button type="button" class="place-btn" on:click={() => openPlace(activePlace, undefined, true)}>Add another</button>
+							{:else}
+								<button type="button" class="place-btn primary" on:click={() => openPlace(activePlace, undefined)}>Add weather widget</button>
+							{/if}
+						</div>
 					{/if}
 				</div>
 			{:else if activeWidgetId}
@@ -666,33 +588,9 @@
 		color: var(--primary-color);
 	}
 
-	.place-preview-body {
-		display: flex;
-		align-items: center;
-		gap: 1rem;
-		margin-top: 0.5rem;
-	}
 
-	.place-preview-temp {
-		font-size: 2.25rem;
-		font-weight: 700;
-		line-height: 1;
-		color: var(--text-primary);
-	}
 
-	.place-preview-detail {
-		display: flex;
-		flex-direction: column;
-		gap: 0.15rem;
-		font-size: 0.8rem;
-		color: var(--text-secondary);
-	}
 
-	.place-preview-desc {
-		font-size: 0.95rem;
-		font-weight: 600;
-		color: var(--text-primary);
-	}
 
 	.live-view {
 		margin: 0.5rem 0.5rem 0;
@@ -714,31 +612,49 @@
 		mask-image: linear-gradient(to bottom, var(--surface) 80%, transparent);
 	}
 
-	/* Weather: the whole widget (orb, moon, graph, forecast) shrunk to sit beside the reading. */
-	.place-preview.has-mirror {
-		display: grid;
-		grid-template-columns: 13rem 1fr;
-		column-gap: 1rem;
-		align-content: start;
-	}
-
-	.place-preview.has-mirror > :not(.weather-frame) {
-		grid-column: 2;
+	/* Weather: the whole widget, globe left and forecast right, shrunk to fit the palette. */
+	.place-preview.mini {
+		display: flex;
+		flex-direction: column;
+		gap: 0.75rem;
 	}
 
 	.weather-frame {
-		grid-column: 1;
-		grid-row: 1 / span 4;
 		max-height: none;
 		margin: 0;
-		zoom: 0.6;
+		zoom: 0.8;
 		-webkit-mask-image: none;
 		mask-image: none;
 	}
 
-	.weather-frame :global(.widget) {
-		max-width: 340px;
+	.place-preview.mini .weather-frame :global(.widget) {
+		max-width: 760px;
+		width: 100%;
+		margin-inline: auto;
 		box-shadow: none;
+	}
+
+	.weather-frame :global(.widget-content) {
+		overflow: visible;
+	}
+
+	/* The mirrored copy was laid out stacked on the dashboard; put its forecast beside the globe. */
+	.weather-frame :global(.weather-widget) {
+		flex-direction: row;
+		align-items: center;
+		justify-content: center;
+		gap: 1.5rem;
+	}
+
+	.weather-frame :global(.weather-widget .forecast-container) {
+		width: auto;
+		flex: 1 1 0;
+		min-width: 0;
+		max-width: 420px;
+	}
+
+	.weather-frame :global(.weather-widget .celestial-container) {
+		flex: none;
 	}
 
 	.live-view-frame :global(.widget) {
@@ -747,33 +663,10 @@
 		margin-inline: auto;
 	}
 
-	.skeleton {
-		display: block;
-		border-radius: 0.375rem;
-		background: linear-gradient(90deg, var(--surface-container-high) 25%, var(--surface-hover) 50%, var(--surface-container-high) 75%);
-		background-size: 200% 100%;
-		animation: shimmer 1.1s linear infinite;
-	}
 
-	.skeleton-temp {
-		width: 5.5rem;
-		height: 2.25rem;
-	}
 
-	.skeleton-line {
-		width: 11rem;
-		height: 0.8rem;
-	}
 
-	.skeleton-line.short {
-		width: 8rem;
-	}
 
-	@keyframes shimmer {
-		to {
-			background-position: -200% 0;
-		}
-	}
 
 	.place-preview-muted {
 		font-size: 0.8rem;
