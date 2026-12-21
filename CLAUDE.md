@@ -146,7 +146,10 @@ and sort (Traffic / Trending / A–Z) are saved, in `config.statsSummary`.
 - **Rolled up from the existing widget instances**: a NebulaKit widget claims its site, a Google Analytics widget its
   property, a Cloudflare widget its account's domains (those a claimed site lives in) or the one domain its `zoneId`
   is set to. A card jumps to the widget behind it, and each source block on it to that source's widget.
-- **Cards** (one per site): the site, a big headline number, a trend graph, then one block per source with its own
+- **One fetch serves 7d and 30d**: daily sources are always fetched over 30 days (zero days filled in, `fillDays`) and
+  the 7-day view is cut from that copy (`trimDays`), so switching windows is instant and never refetches. 24h is its own
+  copy (NebulaKit is hourly there). NebulaKit's top page/source/country cover the whole 30 days and say so in a shorter view.
+- **Tiles** (one per site; tap to expand, ↗ to open the widget): the site, a headline number, a trend graph and a chip per source; expanded, one block per source with its own
   total and up to 3 facts (`factsOf`/`sourceBlocks`): NebulaKit signed-in share + top page/source/country, Analytics
   page views + pages/session, Cloudflare bandwidth + cached share + threats. Facts are sums of per-day `extra`
   series, so they survive the top-up; NebulaKit's tops only come from a whole-window fetch, refreshed when over 6h old.

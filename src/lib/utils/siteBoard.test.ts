@@ -7,6 +7,8 @@ import {
 	tailDays,
 	streamHosts,
 	factsOf,
+	fillDays,
+	trimDays,
 	formatBytes,
 	nebulakitTops,
 	sourceBlocks,
@@ -401,6 +403,53 @@ describe('card facts', () => {
 				const extra = { signedIn: xs, bytes: xs, cached: xs, threats: xs, pageViews: xs };
 				const facts = factsOf(part(kind, { measure: 'views', values: xs, extra }));
 				expect(facts.every((f) => !/NaN|Infinity/.test(f.value))).toBe(true);
+			})
+		);
+	});
+});
+
+describe('filling and trimming daily series', () => {
+	const today = '2026-12-21';
+	const sparse: TrafficSeries = {
+		measure: 'sessions',
+		values: [5, 7],
+		dates: ['2026-12-10', '2026-12-20'],
+		extra: { pageViews: [9, 11] },
+		from: '2026-11-22'
+	};
+
+	it('fillDays adds the quiet days as zeros so the graph has a shape', () => {
+		const f = fillDays(sparse, 30, today)!;
+		expect(f.values).toHaveLength(30);
+		expect(f.dates![0]).toBe('2026-11-22');
+		expect(f.dates![29]).toBe(today);
+		expect(f.values[f.dates!.indexOf('2026-12-10')]).toBe(5);
+		expect(f.extra!.pageViews.reduce((a, b) => a + b, 0)).toBe(20);
+		expect(f.values.reduce((a, b) => a + b, 0)).toBe(12);
+	});
+
+	it('trimDays cuts the 30-day copy to 7 days, values and extras together', () => {
+		const t = trimDays(fillDays(sparse, 30, today), 7, today)!;
+		expect(t.values).toHaveLength(7);
+		expect(t.extra!.pageViews).toHaveLength(7);
+		expect(t.values.reduce((a, b) => a + b, 0)).toBe(7);
+	});
+
+	it('undated series pass through untouched', () => {
+		const hourly: TrafficSeries = { measure: 'views', values: [1, 2, 3] };
+		expect(trimDays(hourly, 1, today)).toBe(hourly);
+		expect(fillDays(hourly, 30, today)).toBe(hourly);
+		expect(trimDays(null, 7, today)).toBeNull();
+	});
+
+	it('property: trimming never grows a series and totals never rise', () => {
+		fc.assert(
+			fc.property(fc.integer({ min: 1, max: 40 }), fc.integer({ min: 1, max: 40 }), (full, cut) => {
+				const s = fillDays({ ...sparse, from: shiftDay(today, -(full - 1)) }, full, today)!;
+				const t = trimDays(s, cut, today)!;
+				expect(t.values.length).toBeLessThanOrEqual(s.values.length);
+				expect(t.values.length).toBe(t.dates!.length);
+				expect(t.values.reduce((a, b) => a + b, 0)).toBeLessThanOrEqual(s.values.reduce((a, b) => a + b, 0));
 			})
 		);
 	});

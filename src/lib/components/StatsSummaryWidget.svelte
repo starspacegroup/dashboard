@@ -16,7 +16,9 @@
 		cloudflareTraffic,
 		compactNumber,
 		formatChange,
+		fillDays,
 		hostInName,
+		trimDays,
 		nebulakitTops,
 		shiftDay,
 		spliceSeries,
@@ -44,7 +46,7 @@
 	const REFRESH_INTERVAL = 5 * 60 * 1000;
 	const CONCURRENCY = 5;
 	const SPARK_W = 100;
-	const SPARK_H = 36;
+	const SPARK_H = 24;
 	const SHOW_SEARCH_AT = 8;
 
 	const WINDOWS = [
@@ -72,6 +74,13 @@
 	let days = WINDOWS.some((w) => w.days === saved?.days) ? saved!.days! : 7;
 	let sort: SortMode = SORTS.some((s) => s.id === saved?.sort) ? saved!.sort! : 'traffic';
 	let query = '';
+	let expanded = new Set<string>();
+	function toggle(key: string) {
+		const next = new Set(expanded);
+		if (next.has(key)) next.delete(key);
+		else next.add(key);
+		expanded = next;
+	}
 
 	// ─── Parts: one entry per site as one source sees it ─
 	let parts: Record<string, SitePart> = {};
@@ -115,7 +124,13 @@
 
 	$: allParts = Object.values(parts).map((p) => {
 		const id = p.kind === 'cloudflare' ? roll.cfWidget(p) : roll.widgetFor[p.id];
-		return id ? { ...p, widgetId: id } : p;
+		const shown: SitePart = {
+			...p,
+			traffic: trimDays(p.traffic, days, today()),
+			// Top page/source/country come from the whole fetched window, so say so when the view is shorter.
+			tops: days === 1 || days === 30 ? p.tops : p.tops?.map((t) => ({ ...t, label: `${t.label} (30d)` }))
+		};
+		return id ? { ...shown, widgetId: id } : shown;
 	});
 	$: rows = mergeSites(allParts);
 	$: ranked = rankSites(rows, sort, query);
@@ -170,20 +185,24 @@
 	let cachedById: Record<string, SitePart> = {};
 	let cacheAgeDays = 0;
 	const today = () => new Date().toISOString().slice(0, 10);
+	// One 30-day copy serves the 7d and 30d views (cut down for display), so switching between them never refetches.
+	// Only 24h is its own fetch: NebulaKit's hourly data differs from its daily data.
+	const win = () => (days === 1 ? 1 : 30);
 
 	/** Days to fetch for a site: just the recent ones when the cache holds the rest. */
 	const TOPS_MAX_AGE = 6 * 3600 * 1000;
 	function plan(id: string, allowed?: number[]): number {
 		// A NebulaKit card's top page/source/country only come from a whole-window fetch; keep them under 6h old.
-		if (id.startsWith('nk:') && !(cachedById[id]?.fullAt && Date.now() - cachedById[id].fullAt! < TOPS_MAX_AGE)) return days;
-		let n = tailDays(cachedById[id]?.traffic, days, today(), cacheAgeDays);
+		if (id.startsWith('nk:') && !(cachedById[id]?.fullAt && Date.now() - cachedById[id].fullAt! < TOPS_MAX_AGE)) return win();
+		let n = tailDays(cachedById[id]?.traffic, win(), today(), cacheAgeDays);
 		if (n !== null && allowed) n = allowed.find((v) => v >= n!) ?? null;
-		return n !== null && n < days ? n : days;
+		return n !== null && n < win() ? n : win();
 	}
 	function settle(id: string, fresh: TrafficSeries | null, used: number): TrafficSeries | null {
 		if (!fresh) return null;
 		const stamped = fresh.dates ? { ...fresh, from: shiftDay(today(), -(used - 1)) } : fresh;
-		return used < days ? spliceSeries(cachedById[id]?.traffic, stamped, days, today(), used) : stamped;
+		const joined = used < win() ? spliceSeries(cachedById[id]?.traffic, stamped, win(), today(), used) : stamped;
+		return fillDays(joined, win(), today());
 	}
 	function notice(gen: number, kind: SourceKind, message: string) {
 		if (gen === generation) notices = { ...notices, [kind]: message };
@@ -231,7 +250,7 @@
 				token: s.token
 			});
 			if (r.ok) setPart(gen, `nk:${s.id}`, { traffic: settle(`nk:${s.id}`, nebulakitTraffic(r.data, used), used),
-					...(used === days
+					...(used === win()
 						? { tops: nebulakitTops(r.data), fullAt: Date.now() }
 						: { tops: cachedById[`nk:${s.id}`]?.tops, fullAt: cachedById[`nk:${s.id}`]?.fullAt }),
 					state: 'ok',
@@ -360,7 +379,7 @@
 
 	function readCache(): BoardEntry | null {
 		try {
-			return readEntry(localStorage.getItem(BOARD_CACHE_KEY), days, Date.now());
+			return readEntry(localStorage.getItem(BOARD_CACHE_KEY), win(), Date.now());
 		} catch {
 			return null;
 		}
@@ -368,7 +387,7 @@
 	function saveCache() {
 		try {
 			const entry: BoardEntry = { at: Date.now(), sig: connections, parts: Object.values(parts) };
-			localStorage.setItem(BOARD_CACHE_KEY, writeEntry(localStorage.getItem(BOARD_CACHE_KEY), days, entry));
+			localStorage.setItem(BOARD_CACHE_KEY, writeEntry(localStorage.getItem(BOARD_CACHE_KEY), win(), entry));
 		} catch {
 			// Storage full or blocked: the board still works, it just refetches next time.
 		}
@@ -382,7 +401,10 @@
 		const entry = readCache();
 		cachedById = Object.fromEntries((entry?.parts ?? []).map((p) => [p.id, p]));
 		cacheAgeDays = entry ? (Date.now() - entry.at) / 86_400_000 : 0;
-		parts = { ...cachedById };
+		// Paint the saved numbers, or (a window with no copy yet) keep the cards and let their numbers refill.
+		parts = entry
+			? { ...cachedById }
+			: Object.fromEntries(Object.entries(parts).map(([id, p]) => [id, { ...p, traffic: null, state: 'loading' as const }]));
 		if (isFresh(entry, connections, Date.now())) return;
 		// Rows appear as soon as each source lists its sites; the numbers fill in after.
 		const nk = nebulakitTasks(gen);
@@ -402,7 +424,7 @@
 		$analyticsConnection.refreshToken,
 		coverage.key
 	]);
-	$: signature = `${days}|${connections}`;
+	$: signature = `${days === 1 ? 1 : 30}|${connections}`;
 	let lastSignature = '';
 	$: if (browser && mounted && signature !== lastSignature) {
 		lastSignature = signature;
@@ -497,45 +519,48 @@
 			{#each ranked as row (row.key)}
 				{@const spark = row.traffic ? sparkPath(row.traffic.values, SPARK_W, SPARK_H, 2) : null}
 				{@const color = row.traffic ? colorFor(row.traffic) : ''}
-				{@const clickable = !!(row.widgetId || row.url)}
-				<li class="card {row.trend.state}">
-					<span class="bar" style="width: {Math.round(barShare(row, maxes) * 100)}%"></span>
-					<div class="head">
-						<button
-							type="button"
-							class="title"
-							class:inert={!clickable}
-							disabled={!clickable}
-							aria-label={describe(row)}
-							title={actionHint(row)}
-							on:click={() => open(row)}
-						>
-							<span class="text">{row.name}</span>
-							{#if row.host && row.host !== row.name.toLowerCase()}<span class="host">{row.host}</span>{/if}
-						</button>
-						<span class="chg" aria-hidden="true">{row.traffic ? formatChange(row.trend) : ''}</span>
-					</div>
-
-					<div class="hero" aria-hidden="true">
-						{#if row.traffic}
-							<b>{compactNumber(row.trend.total)}</b><span class="unit">{MEASURE_LABEL[row.traffic.measure]}</span>
-						{:else if row.loading}
-							<span class="shimmer"></span>
-						{:else}
-							<span class="unit" title={row.error ?? ''}>{row.error ? '⚠ error' : 'no data'}</span>
-						{/if}
-					</div>
-
-					<div class="graph" aria-hidden="true">
-						{#if spark}
-							<svg viewBox="0 0 {SPARK_W} {SPARK_H}" preserveAspectRatio="none">
-								<path d={spark.area} style="fill: {color}" fill-opacity="0.16" />
-								<path d={spark.line} class="line" style="stroke: {color}" />
-							</svg>
-						{/if}
-					</div>
-
-					{#if row.sources.length}
+				{@const open_ = expanded.has(row.key)}
+				<li class="tile {row.trend.state}" class:open={open_}>
+					<button
+						type="button"
+						class="face"
+						aria-expanded={open_}
+						aria-label={describe(row)}
+						title={open_ ? 'Hide details' : 'Show details'}
+						on:click={() => toggle(row.key)}
+					>
+						<span class="head">
+							<span class="text">{row.host && row.name.toLowerCase() !== row.host ? row.name : (row.host ?? row.name)}</span>
+							<span class="chg">{row.traffic ? formatChange(row.trend) : ''}</span>
+						</span>
+						<span class="hero">
+							{#if row.traffic}
+								<b>{compactNumber(row.trend.total)}</b><span class="unit">{MEASURE_LABEL[row.traffic.measure]}</span>
+							{:else if row.loading}
+								<span class="shimmer"></span>
+							{:else}
+								<span class="unit" title={row.error ?? ''}>{row.error ? '⚠ error' : 'no data'}</span>
+							{/if}
+						</span>
+						<span class="graph">
+							{#if spark}
+								<svg viewBox="0 0 {SPARK_W} {SPARK_H}" preserveAspectRatio="none" aria-hidden="true">
+									<path d={spark.area} style="fill: {color}" fill-opacity="0.16" />
+									<path d={spark.line} class="line" style="stroke: {color}" />
+								</svg>
+							{/if}
+						</span>
+						<span class="chips">
+							{#each row.sources as b (b.kind)}
+								<span class="chip" title="{SOURCE_NAME[b.kind]}: {b.total} {b.unit}"><span aria-hidden="true">{ICON[b.kind]}</span>{b.total}</span>
+							{/each}
+						</span>
+						<span class="bar" style="width: {Math.round(barShare(row, maxes) * 100)}%"></span>
+					</button>
+					{#if row.widgetId || row.url}
+						<button type="button" class="go" title={actionHint(row)} aria-label="{actionHint(row)}: {row.name}" on:click={() => open(row)}>↗</button>
+					{/if}
+					{#if open_ && row.sources.length}
 						<div class="blocks">
 							{#each row.sources as b (b.kind)}
 								<button
@@ -629,7 +654,7 @@
 	}
 	.seg button:focus-visible,
 	.search:focus-visible,
-	.card:focus-visible {
+	.tile:focus-visible {
 		outline: 2px solid var(--primary-color);
 		outline-offset: 1px;
 	}
@@ -649,124 +674,135 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
-		max-height: 38rem;
+		max-height: 34rem;
 		overflow-y: auto;
 		overscroll-behavior: contain;
 		display: grid;
-		grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
-		gap: 0.5rem;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 9.5rem), 1fr));
+		gap: 0.4rem;
 		align-content: start;
 	}
-	.card {
+	.tile {
 		position: relative;
-		display: flex;
-		flex-direction: column;
-		gap: 0.3rem;
-		padding: 0.55rem 0.65rem 0.6rem;
 		background: var(--surface-variant);
 		border-radius: var(--radius-card, 12px);
-		border-left: 3px solid transparent;
 		overflow: hidden;
 		min-width: 0;
 	}
-	.card.hot,
-	.card.new {
-		border-left-color: var(--primary-color);
-		background: color-mix(in oklab, var(--primary-color) 8%, var(--surface-variant));
+	.tile.open {
+		grid-column: 1 / -1;
 	}
-	/* A strip along the bottom, sized against sites that count the same thing: long = a lot of traffic. */
-	.bar {
-		position: absolute;
-		inset: auto auto 0 0;
-		height: 3px;
-		background: color-mix(in oklab, var(--primary-color) 55%, transparent);
-		transition: width 0.3s ease;
-		pointer-events: none;
+	.tile.hot,
+	.tile.new {
+		background: color-mix(in oklab, var(--primary-color) 9%, var(--surface-variant));
+		box-shadow: inset 3px 0 0 var(--primary-color);
 	}
-	.head {
-		display: flex;
-		align-items: flex-start;
-		gap: 0.4rem;
-		justify-content: space-between;
-		min-width: 0;
-	}
-	.title {
+	.face {
 		display: flex;
 		flex-direction: column;
-		align-items: flex-start;
-		min-width: 0;
-		padding: 0;
+		gap: 0.15rem;
+		width: 100%;
+		box-sizing: border-box;
+		padding: 0.45rem 0.55rem 0.5rem;
 		background: none;
 		border: none;
 		font: inherit;
 		color: var(--text-primary);
 		text-align: left;
 		cursor: pointer;
+		position: relative;
 	}
-	.title.inert,
-	.title:disabled {
-		cursor: default;
-		color: var(--text-primary);
+	.face:hover {
+		background: color-mix(in oklab, var(--text-primary) 5%, transparent);
 	}
-	.title:hover:not(:disabled) .text {
-		text-decoration: underline;
-	}
-	.title:focus-visible,
+	.face:focus-visible,
+	.go:focus-visible,
 	.block:focus-visible {
 		outline: 2px solid var(--primary-color);
-		outline-offset: 2px;
-		border-radius: 4px;
+		outline-offset: -2px;
+	}
+	/* A strip along the bottom, sized against sites that count the same thing: long = a lot of traffic. */
+	.bar {
+		position: absolute;
+		inset: auto auto 0 0;
+		height: 2px;
+		background: color-mix(in oklab, var(--primary-color) 60%, transparent);
+		transition: width 0.3s ease;
+	}
+	.head {
+		display: flex;
+		align-items: center;
+		justify-content: space-between;
+		gap: 0.3rem;
+		min-width: 0;
+		padding-right: 1.1rem;
 	}
 	.text {
-		max-width: 100%;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		font-size: 0.85rem;
+		font-size: 0.75rem;
 		font-weight: 700;
-	}
-	.host {
-		max-width: 100%;
-		overflow: hidden;
-		text-overflow: ellipsis;
-		white-space: nowrap;
-		font-size: 0.65rem;
-		color: var(--text-secondary);
+		min-width: 0;
 	}
 	.chg {
 		flex: none;
-		font-size: 0.7rem;
+		font-size: 0.62rem;
 		font-weight: 700;
 		font-variant-numeric: tabular-nums;
 		white-space: nowrap;
-		padding: 0.05rem 0.4rem;
+		padding: 0 0.3rem;
 		border-radius: 999px;
 		color: var(--text-secondary);
 	}
-	.card.hot .chg,
-	.card.new .chg {
+	.tile.hot .chg,
+	.tile.new .chg {
 		color: var(--primary-color);
 		background: color-mix(in oklab, var(--primary-color) 16%, transparent);
 	}
-	.card.up .chg {
+	.tile.up .chg {
+		color: var(--text-primary);
+	}
+	.go {
+		position: absolute;
+		top: 0.3rem;
+		right: 0.3rem;
+		width: 1.2rem;
+		height: 1.2rem;
+		padding: 0;
+		display: grid;
+		place-items: center;
+		background: none;
+		border: none;
+		border-radius: 50%;
+		color: var(--text-secondary);
+		font-size: 0.75rem;
+		line-height: 1;
+		cursor: pointer;
+		opacity: 0.55;
+	}
+	.go:hover {
+		opacity: 1;
+		background: var(--surface);
 		color: var(--text-primary);
 	}
 	.hero {
 		display: flex;
 		align-items: baseline;
-		gap: 0.3rem;
+		gap: 0.25rem;
 		font-variant-numeric: tabular-nums;
 	}
 	.hero b {
-		font-size: 1.45rem;
-		line-height: 1;
+		font-size: 1.15rem;
+		line-height: 1.1;
 	}
 	.unit {
-		font-size: 0.65rem;
+		font-size: 0.6rem;
 		color: var(--text-secondary);
 	}
 	.graph {
-		height: 2.4rem;
+		display: block;
+		height: 1.5rem;
 	}
 	.graph svg {
 		display: block;
@@ -776,22 +812,40 @@
 	}
 	.line {
 		fill: none;
-		stroke-width: 1.8;
+		stroke-width: 1.5;
 		stroke-linecap: round;
 		stroke-linejoin: round;
 		vector-effect: non-scaling-stroke;
 	}
-	.blocks {
+	.chips {
 		display: flex;
-		flex-direction: column;
-		gap: 0.15rem;
-		margin-top: 0.15rem;
+		flex-wrap: wrap;
+		gap: 0.1rem 0.5rem;
+		min-height: 0.8rem;
+	}
+	.chip {
+		display: inline-flex;
+		align-items: center;
+		gap: 0.2rem;
+		font-size: 0.62rem;
+		color: var(--text-secondary);
+		font-variant-numeric: tabular-nums;
+	}
+	.chip > span {
+		font-size: 0.5rem;
+	}
+	.blocks {
+		display: grid;
+		grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr));
+		gap: 0.3rem;
+		padding: 0 0.45rem 0.5rem;
 	}
 	.block {
 		display: grid;
 		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
 		column-gap: 0.6rem;
 		row-gap: 0.05rem;
+		align-content: start;
 		padding: 0.3rem 0.4rem;
 		background: color-mix(in oklab, var(--surface) 60%, transparent);
 		border: none;

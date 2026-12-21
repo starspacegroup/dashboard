@@ -87,6 +87,38 @@ export function tailDays(old: TrafficSeries | null | undefined, days: number, to
 	return n >= days ? null : n;
 }
 
+/**
+ * A daily series with every day of the window present. Google Analytics leaves out days with no traffic,
+ * so a quiet site would draw as one or two points; the missing days are zeros.
+ */
+export function fillDays(series: TrafficSeries | null, days: number, today: string): TrafficSeries | null {
+	if (!series?.dates) return series;
+	const names = Object.keys(series.extra ?? {});
+	const at = new Map(series.dates.map((d, i) => [d, i]));
+	const from = shiftDay(today, -(days - 1));
+	const values: number[] = [];
+	const dates: string[] = [];
+	const extra: Record<string, number[]> = Object.fromEntries(names.map((n) => [n, [] as number[]]));
+	for (let i = 0; i < days; i++) {
+		const d = shiftDay(from, i);
+		const j = at.get(d);
+		dates.push(d);
+		values.push(j === undefined ? 0 : series.values[j]);
+		for (const n of names) extra[n].push(j === undefined ? 0 : (series.extra![n][j] ?? 0));
+	}
+	return { ...series, values, dates, extra, from };
+}
+
+/** The last `days` days of a dated daily series, so one 30-day copy can serve the 7-day view. Undated series pass through. */
+export function trimDays(series: TrafficSeries | null, days: number, today: string): TrafficSeries | null {
+	if (!series?.dates) return series;
+	const from = shiftDay(today, -(Math.max(1, days) - 1));
+	const keep = series.dates.map((d, i) => (d >= from ? i : -1)).filter((i) => i >= 0);
+	if (keep.length === series.dates.length) return series;
+	const extra = series.extra ? Object.fromEntries(Object.entries(series.extra).map(([k, v]) => [k, keep.map((i) => v[i])])) : undefined;
+	return { ...series, values: keep.map((i) => series.values[i]), dates: keep.map((i) => series.dates![i]), extra, from };
+}
+
 /** Old days that the fresh fetch did not cover, plus the fresh days, trimmed to the window. */
 export function spliceSeries(old: TrafficSeries | null | undefined, fresh: TrafficSeries | null, days: number, today: string, freshDays: number): TrafficSeries | null {
 	if (!fresh) return null;
