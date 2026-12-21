@@ -176,10 +176,25 @@
 			.filter((k) => k.startsWith('dashboard-weather-data-preview-'))
 			.forEach((k) => localStorage.removeItem(k));
 	}
-	// A place already on the dashboard mirrors that widget; a new place gets a real
-	// (inert) weather widget of its own, so the preview is the full thing either way.
-	$: activeWidgetId = activePlace ? (activePlaceCmd?.existingWidgetId ?? '') : highlightedWidgetId;
-	$: previewWidget = activePlace && !activeWidgetId ? { ...newWeatherWidget(activePlace, 0, 0), id: `preview-${placeKey(activePlace)}` } : null;
+	// Every weather preview is a fresh, inert, side-by-side weather widget, built from the
+	// real widget's own settings when there is one (a place already on the dashboard, or a
+	// highlighted weather widget). Only other widget types are mirrored from the page.
+	$: baseWidget = !weatherView
+		? null
+		: activePlace
+			? (activePlaceCmd?.existingWidgetId
+					? $widgets.find((w) => w.id === activePlaceCmd?.existingWidgetId)
+					: undefined) ?? newWeatherWidget(activePlace, 0, 0)
+			: ($widgets.find((w) => w.id === highlightedWidgetId) ?? null);
+	$: previewWidget = baseWidget
+		? {
+				...baseWidget,
+				// A new place has no widget id of its own: key it by where it is.
+				id: `preview-${activePlace && !activePlaceCmd?.existingWidgetId ? `new-${placeKey(activePlace)}` : baseWidget.id}`,
+				collapsed: false
+			}
+		: null;
+	$: activeWidgetId = weatherView ? '' : highlightedWidgetId;
 
 	function renderLive() {
 		if (!liveFrame || !activeWidgetId) return;
@@ -316,9 +331,7 @@
 
 			{#if weatherView}
 				<div class="place-preview mini" aria-live="polite">
-					{#if activeWidgetId}
-						<div class="live-view-frame weather-frame" bind:this={liveFrame}></div>
-					{:else if previewWidget}
+					{#if previewWidget}
 						{#key previewWidget.id}
 							<div class="live-view-frame weather-frame" inert>
 								<Widget widget={previewWidget}>

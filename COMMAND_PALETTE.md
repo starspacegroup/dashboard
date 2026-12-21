@@ -127,7 +127,7 @@ instance, so it costs no extra requests.
 
 A searched place, or a highlighted weather widget, shows the whole weather widget (header, globe with sun and moon, forecast icons and graph) at 80% scale, with the globe on the left and the forecast on the right. There is no separate text card.
 
-- A place (or widget) already on the dashboard mirrors the real widget, refreshed every second. The mirror's CSS puts its forecast beside the globe.
-- A new place gets a real, inert `WeatherWidget` built from its location (id `preview-<lat>,<lon>`, nothing saved) with the `sideBySide` prop, which sizes the globe to half the width. Its full forecast takes a moment to load. Cached forecasts under that id are removed when the palette closes.
+- Every weather preview is a fresh, inert `WeatherWidget` with the `sideBySide` prop, which sizes the globe to half the width. It is not a copy of the page's widget: a copy keeps the dashboard's stacked sizing, which squeezed the forecast. A place or highlighted widget already on the dashboard uses that widget's own settings (location, unit) under the id `preview-<widget id>`. A new place is keyed `preview-new-<lat>,<lon>`. Nothing is saved. The forecast takes a moment to load (the server caches it for 10 minutes), and cached forecasts under preview ids are removed when the palette closes.
+- Only other widget types still use the page-mirror live view.
 - A place gets "Go to widget" / "Add another" / "Add weather widget" buttons under the preview.
 - `/api/weather/preview` is no longer used by the palette.
