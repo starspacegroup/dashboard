@@ -143,6 +143,13 @@ and sort (Traffic / Trending / A–Z) are saved, in `config.statsSummary`.
   meet on a domain: a NebulaKit host inside a Cloudflare zone (`preview.example.com` in `example.com`) joins that
   zone; a GA property joins by its real domain, read from its web data streams (`/api/analytics?action=domains`, `defaultUri`; best effort, 10-min cache), falling back to a domain found in its *name*. Two sites inside one
   zone stay separate rows. Wrong merges are worse than none, so anything unsure stays its own row.
+- **Rolled up from the existing widget instances**: a NebulaKit widget claims its site, a Google Analytics widget its
+  property, a Cloudflare widget its account's domains (those a claimed site lives in) or the one domain its `zoneId`
+  is set to. A card jumps to the widget behind it, and each source block on it to that source's widget.
+- **Cards** (one per site): the site, a big headline number, a trend graph, then one block per source with its own
+  total and up to 3 facts (`factsOf`/`sourceBlocks`): NebulaKit signed-in share + top page/source/country, Analytics
+  page views + pages/session, Cloudflare bandwidth + cached share + threats. Facts are sums of per-day `extra`
+  series, so they survive the top-up; NebulaKit's tops only come from a whole-window fetch, refreshed when over 6h old.
 - **One number per row, never summed across sources**: people-counts beat sessions beat raw requests (bots
   included), `views` > `sessions` > `requests`. Bars are sized only against rows that count the same thing.
 - **Trend** (`trendOf`): the last quarter of the window against the rest, as *rates*. `hot` is at least +50%, `new`

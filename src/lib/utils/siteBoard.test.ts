@@ -6,6 +6,10 @@ import {
 	spliceSeries,
 	tailDays,
 	streamHosts,
+	factsOf,
+	formatBytes,
+	nebulakitTops,
+	sourceBlocks,
 	type TrafficSeries,
 	analyticsTraffic,
 	barShare,
@@ -330,6 +334,73 @@ describe('streamHosts', () => {
 				const out = streamHosts(v);
 				expect(new Set(out).size).toBe(out.length);
 				expect(out.every((h) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h))).toBe(true);
+			})
+		);
+	});
+});
+
+describe('card facts', () => {
+	const part = (kind: 'nebulakit' | 'analytics' | 'cloudflare', t: TrafficSeries, extra: Partial<Parameters<typeof streamHosts>[0]> = {}) =>
+		({ kind, id: `${kind}:1`, name: 'x', host: 'x.com', traffic: t, state: 'ok' as const, ...extra }) as import('./siteBoard').SitePart;
+
+	it('formats bytes', () => {
+		expect(formatBytes(0)).toBe('0 B');
+		expect(formatBytes(1_500_000)).toBe('1.5 MB');
+		expect(formatBytes(2.4e9)).toBe('2.4 GB');
+		expect(formatBytes(-5)).toBe('0 B');
+	});
+
+	it('reads the busiest page, source and country, skipping unknown', () => {
+		const tops = nebulakitTops({
+			traffic: { byPath: [{ pathKey: '/blog' }], referrers: [{ referrerHost: 'news.example' }], countries: [{ country: '(unknown)' }, { country: 'US' }] }
+		});
+		expect(tops).toEqual([
+			{ label: 'Top page', value: '/blog' },
+			{ label: 'Top source', value: 'news.example' },
+			{ label: 'Top country', value: 'US' }
+		]);
+		expect(nebulakitTops(null)).toEqual([]);
+	});
+
+	it('NebulaKit: signed-in share, then its tops', () => {
+		const p = part('nebulakit', { measure: 'views', values: [50, 50], extra: { signedIn: [10, 15] } }, { tops: [{ label: 'Top page', value: '/' }] } as never);
+		expect(factsOf(p)).toEqual([
+			{ label: 'Signed in', value: '25%' },
+			{ label: 'Top page', value: '/' }
+		]);
+	});
+
+	it('Analytics: page views and pages per session', () => {
+		const p = part('analytics', { measure: 'sessions', values: [10, 10], extra: { pageViews: [30, 30] } });
+		expect(factsOf(p)).toEqual([
+			{ label: 'Page views', value: '60' },
+			{ label: 'Pages / session', value: '3.0' }
+		]);
+	});
+
+	it('Cloudflare: bandwidth, cache share, threats', () => {
+		const p = part('cloudflare', { measure: 'requests', values: [100, 100], extra: { bytes: [1e9, 1e9], cached: [60, 60], threats: [2, 3], pageViews: [1, 1] } });
+		expect(factsOf(p).map((f) => f.label)).toEqual(['Bandwidth', 'Cached', 'Threats']);
+		expect(factsOf(p)[1].value).toBe('60%');
+	});
+
+	it('a card has one block per source with numbers, NebulaKit first, never summed', () => {
+		const a = part('cloudflare', { measure: 'requests', values: [100, 200] });
+		const b = part('nebulakit', { measure: 'views', values: [5, 5] });
+		const c = { ...part('analytics', { measure: 'sessions', values: [1, 1] }), traffic: null };
+		const blocks = sourceBlocks([a, b, c]);
+		expect(blocks.map((x) => [x.kind, x.total, x.unit])).toEqual([
+			['nebulakit', '10', 'views'],
+			['cloudflare', '300', 'requests']
+		]);
+	});
+
+	it('property: facts never throw or show NaN, whatever the series holds', () => {
+		fc.assert(
+			fc.property(fc.array(fc.double({ noNaN: false }), { maxLength: 40 }), fc.constantFrom('nebulakit', 'analytics', 'cloudflare'), (xs, kind) => {
+				const extra = { signedIn: xs, bytes: xs, cached: xs, threats: xs, pageViews: xs };
+				const facts = factsOf(part(kind, { measure: 'views', values: xs, extra }));
+				expect(facts.every((f) => !/NaN|Infinity/.test(f.value))).toBe(true);
 			})
 		);
 	});

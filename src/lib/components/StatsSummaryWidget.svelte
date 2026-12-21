@@ -5,7 +5,7 @@
 	import { widgets } from '$lib/stores/widgets';
 	import { BOARD_CACHE_KEY, isFresh, readEntry, writeEntry, type BoardEntry } from '$lib/utils/boardCache';
 	import { analyticsConnection } from '$lib/stores/analyticsConnection';
-	import { cloudflareCredentials } from '$lib/stores/cloudflareCredentials';
+	import { cloudflareCredentials, resolveToken } from '$lib/stores/cloudflareCredentials';
 	import { nebulakitSites, resolveSite } from '$lib/stores/nebulakitSites';
 	import { revealWidget } from '$lib/utils/revealWidget';
 	import { metricColor } from '$lib/utils/metricColors';
@@ -17,6 +17,7 @@
 		compactNumber,
 		formatChange,
 		hostInName,
+		nebulakitTops,
 		shiftDay,
 		spliceSeries,
 		tailDays,
@@ -43,7 +44,7 @@
 	const REFRESH_INTERVAL = 5 * 60 * 1000;
 	const CONCURRENCY = 5;
 	const SPARK_W = 100;
-	const SPARK_H = 24;
+	const SPARK_H = 36;
 	const SHOW_SEARCH_AT = 8;
 
 	const WINDOWS = [
@@ -79,37 +80,44 @@
 	let timer: ReturnType<typeof setInterval> | null = null;
 	let mounted = false;
 
-	// Which dashboard widget shows a given site, so a row can jump to it.
-	$: widgetBySite = (() => {
-		const map: Record<string, string> = {};
-		for (const w of $widgets as Widget[]) {
-			if (w.type === 'nebulakit') {
-				const site = resolveSite($nebulakitSites.sites, w.config?.nebulakit?.siteId);
-				if (site) map[`nk:${site.id}`] ??= w.id;
-			} else if (w.type === 'google-analytics' && w.config?.analytics?.propertyId) {
-				map[`ga:${w.config.analytics.propertyId}`] ??= w.id;
-			}
-		}
-		return map;
-	})();
-
-	// Only sites that already have a widget on the dashboard get a row; their Cloudflare domains ride along.
-	$: coverage = (() => {
+	// Every widget instance already on the dashboard says which sites it covers. They are rolled up here:
+	// a NebulaKit widget claims its site, a Google Analytics widget its property, a Cloudflare widget its
+	// account's domains (or the one domain it is set to). A row jumps to the widget behind it.
+	$: roll = (() => {
+		const widgetFor: Record<string, string> = {};
+		const cfByAccount: Record<string, string> = {};
+		const cfZones: Record<string, string> = {};
 		const nk = new Set<string>();
 		const ga = new Set<string>();
 		for (const w of $widgets as Widget[]) {
 			if (w.type === 'nebulakit') {
 				const site = resolveSite($nebulakitSites.sites, w.config?.nebulakit?.siteId);
-				if (site) nk.add(site.id);
+				if (site) {
+					nk.add(site.id);
+					widgetFor[`nk:${site.id}`] ??= w.id;
+				}
 			} else if (w.type === 'google-analytics' && w.config?.analytics?.propertyId) {
 				ga.add(w.config.analytics.propertyId);
+				widgetFor[`ga:${w.config.analytics.propertyId}`] ??= w.id;
+			} else if (w.type === 'cloudflare') {
+				const token = resolveToken($cloudflareCredentials.credentials, w.config?.cloudflare?.credentialId);
+				if (!token) continue;
+				const c = w.config?.cloudflare;
+				cfByAccount[`${token.slice(-8)}:${c?.accountId || '*'}`] ??= w.id;
+				if (c?.zoneId) cfZones[c.zoneId] ??= w.id;
 			}
 		}
-		return { nk, ga, key: JSON.stringify([[...nk].sort(), [...ga].sort()]) };
+		const cfWidget = (part: SitePart): string | undefined =>
+			cfZones[part.id.slice(3)] ?? (part.group ? (cfByAccount[part.group] ?? cfByAccount[part.group.replace(/:[^:]*$/, ':*')]) : undefined);
+		return { widgetFor, cfWidget, nk, ga, zones: new Set(Object.keys(cfZones)), key: JSON.stringify([[...nk].sort(), [...ga].sort(), cfByAccount, cfZones]) };
 	})();
+	$: coverage = roll;
 
-	$: allParts = Object.values(parts).map((p) => (widgetBySite[p.id] ? { ...p, widgetId: widgetBySite[p.id] } : p));
-	$: rows = mergeSites(allParts).filter((r) => r.parts.some((p) => p.kind !== 'cloudflare'));
+	$: allParts = Object.values(parts).map((p) => {
+		const id = p.kind === 'cloudflare' ? roll.cfWidget(p) : roll.widgetFor[p.id];
+		return id ? { ...p, widgetId: id } : p;
+	});
+	$: rows = mergeSites(allParts);
 	$: ranked = rankSites(rows, sort, query);
 	$: maxes = maxByMeasure(rows);
 	$: info = summarize(rows);
@@ -164,7 +172,10 @@
 	const today = () => new Date().toISOString().slice(0, 10);
 
 	/** Days to fetch for a site: just the recent ones when the cache holds the rest. */
+	const TOPS_MAX_AGE = 6 * 3600 * 1000;
 	function plan(id: string, allowed?: number[]): number {
+		// A NebulaKit card's top page/source/country only come from a whole-window fetch; keep them under 6h old.
+		if (id.startsWith('nk:') && !(cachedById[id]?.fullAt && Date.now() - cachedById[id].fullAt! < TOPS_MAX_AGE)) return days;
 		let n = tailDays(cachedById[id]?.traffic, days, today(), cacheAgeDays);
 		if (n !== null && allowed) n = allowed.find((v) => v >= n!) ?? null;
 		return n !== null && n < days ? n : days;
@@ -219,7 +230,13 @@
 				url: s.url,
 				token: s.token
 			});
-			if (r.ok) setPart(gen, `nk:${s.id}`, { traffic: settle(`nk:${s.id}`, nebulakitTraffic(r.data, used), used), state: 'ok', error: undefined });
+			if (r.ok) setPart(gen, `nk:${s.id}`, { traffic: settle(`nk:${s.id}`, nebulakitTraffic(r.data, used), used),
+					...(used === days
+						? { tops: nebulakitTops(r.data), fullAt: Date.now() }
+						: { tops: cachedById[`nk:${s.id}`]?.tops, fullAt: cachedById[`nk:${s.id}`]?.fullAt }),
+					state: 'ok',
+					error: undefined
+				});
 			else {
 				const f = failure(r);
 				setPart(gen, `nk:${s.id}`, { state: 'error', error: f.reconnect ? 'Reconnect needed' : f.text });
@@ -228,7 +245,7 @@
 	}
 
 	async function cloudflareTasks(gen: number): Promise<Task[]> {
-		if (coverage.nk.size + coverage.ga.size === 0) return [];
+		if (coverage.nk.size + coverage.ga.size + coverage.zones.size === 0) return [];
 		const tokens = [...new Set($cloudflareCredentials.credentials.map((c) => c.token).filter(Boolean))];
 		const tasks: Task[] = [];
 		const seen = new Set<string>();
@@ -255,13 +272,14 @@
 									Object.values(parts).some(
 										(x) => x.kind !== 'cloudflare' && x.host && (x.host === zoneHost || x.host.endsWith('.' + zoneHost))
 									);
-								if (!claimed) return;
+								if (!claimed && !coverage.zones.has(zone.id)) return;
 								addParts(gen, [
 									{
 										kind: 'cloudflare' as const,
 										id: `cf:${zone.id}`,
 										name: zone.name,
 										host: zoneHost,
+										group: `${token.slice(-8)}:${account.id}`,
 										url: FALLBACK_URL.cloudflare,
 										traffic: null,
 										state: 'loading' as const
@@ -328,7 +346,7 @@
 				}
 				const used = plan(`ga:${p.propertyId}`);
 				const rep = await post(
-					`/api/analytics?${new URLSearchParams({ action: 'report', propertyId: p.propertyId, metrics: 'sessions', days: String(used) })}`,
+					`/api/analytics?${new URLSearchParams({ action: 'report', propertyId: p.propertyId, metrics: 'sessions,screenPageViews', days: String(used) })}`,
 					{ refreshToken: token }
 				);
 				if (rep.ok) setPart(gen, `ga:${p.propertyId}`, { traffic: settle(`ga:${p.propertyId}`, analyticsTraffic(rep.data.rows), used), state: 'ok', error: undefined });
@@ -477,45 +495,64 @@
 
 		<ul class="list">
 			{#each ranked as row (row.key)}
-				{@const spark = row.traffic ? sparkPath(row.traffic.values, SPARK_W, SPARK_H) : null}
+				{@const spark = row.traffic ? sparkPath(row.traffic.values, SPARK_W, SPARK_H, 2) : null}
 				{@const color = row.traffic ? colorFor(row.traffic) : ''}
 				{@const clickable = !!(row.widgetId || row.url)}
-				<li>
-					<button
-						type="button"
-						class="row {row.trend.state}"
-						class:inert={!clickable}
-						disabled={!clickable}
-						aria-label={describe(row)}
-						title={actionHint(row)}
-						on:click={() => open(row)}
-					>
-						<span class="bar" style="width: {Math.round(barShare(row, maxes) * 100)}%"></span>
-						<span class="name">
+				<li class="card {row.trend.state}">
+					<span class="bar" style="width: {Math.round(barShare(row, maxes) * 100)}%"></span>
+					<div class="head">
+						<button
+							type="button"
+							class="title"
+							class:inert={!clickable}
+							disabled={!clickable}
+							aria-label={describe(row)}
+							title={actionHint(row)}
+							on:click={() => open(row)}
+						>
 							<span class="text">{row.name}</span>
-							<span class="srcs" aria-hidden="true">
-								{#each row.parts as p (p.id)}<span title={SOURCE_NAME[p.kind]}>{ICON[p.kind]}</span>{/each}
-							</span>
-						</span>
-						<span class="trend" aria-hidden="true">
-							{#if spark}
-								<svg viewBox="0 0 {SPARK_W} {SPARK_H}" preserveAspectRatio="none">
-									<path d={spark.area} style="fill: {color}" fill-opacity="0.16" />
-									<path d={spark.line} class="line" style="stroke: {color}" />
-								</svg>
-							{/if}
-						</span>
-						<span class="total" aria-hidden="true">
-							{#if row.traffic}
-								<b>{compactNumber(row.trend.total)}</b><span class="unit">{MEASURE_LABEL[row.traffic.measure]}</span>
-							{:else if row.loading}
-								<span class="shimmer"></span>
-							{:else}
-								<span class="unit" title={row.error ?? ''}>{row.error ? '⚠ error' : 'no data'}</span>
-							{/if}
-						</span>
+							{#if row.host && row.host !== row.name.toLowerCase()}<span class="host">{row.host}</span>{/if}
+						</button>
 						<span class="chg" aria-hidden="true">{row.traffic ? formatChange(row.trend) : ''}</span>
-					</button>
+					</div>
+
+					<div class="hero" aria-hidden="true">
+						{#if row.traffic}
+							<b>{compactNumber(row.trend.total)}</b><span class="unit">{MEASURE_LABEL[row.traffic.measure]}</span>
+						{:else if row.loading}
+							<span class="shimmer"></span>
+						{:else}
+							<span class="unit" title={row.error ?? ''}>{row.error ? '⚠ error' : 'no data'}</span>
+						{/if}
+					</div>
+
+					<div class="graph" aria-hidden="true">
+						{#if spark}
+							<svg viewBox="0 0 {SPARK_W} {SPARK_H}" preserveAspectRatio="none">
+								<path d={spark.area} style="fill: {color}" fill-opacity="0.16" />
+								<path d={spark.line} class="line" style="stroke: {color}" />
+							</svg>
+						{/if}
+					</div>
+
+					{#if row.sources.length}
+						<div class="blocks">
+							{#each row.sources as b (b.kind)}
+								<button
+									type="button"
+									class="block"
+									disabled={!(b.widgetId || b.url)}
+									title={b.widgetId ? `Open the ${SOURCE_NAME[b.kind]} widget` : `Open ${SOURCE_NAME[b.kind]}`}
+									on:click={() => (b.widgetId ? revealWidget(b.widgetId) : b.url && window.open(b.url, '_blank', 'noopener,noreferrer'))}
+								>
+									<span class="bhead"><span class="ico" aria-hidden="true">{ICON[b.kind]}</span><span class="bname">{SOURCE_NAME[b.kind]}</span><b>{b.total}</b><span class="unit">{b.unit}</span></span>
+									{#each b.facts as f (f.label)}
+										<span class="fact"><span class="flabel">{f.label}</span><span class="fval">{f.value}</span></span>
+									{/each}
+								</button>
+							{/each}
+						</div>
+					{/if}
 				</li>
 			{:else}
 				<li class="note">No site matches “{query}”.</li>
@@ -592,7 +629,7 @@
 	}
 	.seg button:focus-visible,
 	.search:focus-visible,
-	.row:focus-visible {
+	.card:focus-visible {
 		outline: 2px solid var(--primary-color);
 		outline-offset: 1px;
 	}
@@ -612,81 +649,126 @@
 		list-style: none;
 		margin: 0;
 		padding: 0;
-		max-height: 26rem;
+		max-height: 38rem;
 		overflow-y: auto;
 		overscroll-behavior: contain;
+		display: grid;
+		grid-template-columns: repeat(auto-fill, minmax(min(100%, 17rem), 1fr));
+		gap: 0.5rem;
+		align-content: start;
+	}
+	.card {
+		position: relative;
 		display: flex;
 		flex-direction: column;
+		gap: 0.3rem;
+		padding: 0.55rem 0.65rem 0.6rem;
+		background: var(--surface-variant);
+		border-radius: var(--radius-card, 12px);
+		border-left: 3px solid transparent;
+		overflow: hidden;
+		min-width: 0;
 	}
-	.row {
-		position: relative;
-		display: grid;
-		grid-template-columns: minmax(0, 1fr) 3.4rem 3.9rem 3.1rem;
-		align-items: center;
+	.card.hot,
+	.card.new {
+		border-left-color: var(--primary-color);
+		background: color-mix(in oklab, var(--primary-color) 8%, var(--surface-variant));
+	}
+	/* A strip along the bottom, sized against sites that count the same thing: long = a lot of traffic. */
+	.bar {
+		position: absolute;
+		inset: auto auto 0 0;
+		height: 3px;
+		background: color-mix(in oklab, var(--primary-color) 55%, transparent);
+		transition: width 0.3s ease;
+		pointer-events: none;
+	}
+	.head {
+		display: flex;
+		align-items: flex-start;
 		gap: 0.4rem;
-		width: 100%;
-		box-sizing: border-box;
-		padding: 0.2rem 0.4rem;
+		justify-content: space-between;
+		min-width: 0;
+	}
+	.title {
+		display: flex;
+		flex-direction: column;
+		align-items: flex-start;
+		min-width: 0;
+		padding: 0;
 		background: none;
 		border: none;
-		border-left: 3px solid transparent;
-		border-radius: var(--radius-control);
 		font: inherit;
 		color: var(--text-primary);
 		text-align: left;
 		cursor: pointer;
-		overflow: hidden;
 	}
-	.row:hover:not(:disabled) {
-		background: var(--surface-variant);
-	}
-	.row.inert {
+	.title.inert,
+	.title:disabled {
 		cursor: default;
-	}
-	.row:disabled {
 		color: var(--text-primary);
 	}
-	.row.hot,
-	.row.new {
-		border-left-color: var(--primary-color);
+	.title:hover:not(:disabled) .text {
+		text-decoration: underline;
 	}
-	/* A bar behind the row, sized against sites that count the same thing: long = a lot of traffic. */
-	.bar {
-		position: absolute;
-		inset: 0 auto 0 0;
-		background: color-mix(in oklab, var(--primary-color) 11%, transparent);
-		pointer-events: none;
-		transition: width 0.3s ease;
-	}
-	.name,
-	.trend,
-	.total,
-	.chg {
-		position: relative;
-	}
-	.name {
-		display: flex;
-		align-items: center;
-		gap: 0.35rem;
-		min-width: 0;
-		font-size: 0.8rem;
-		font-weight: 600;
+	.title:focus-visible,
+	.block:focus-visible {
+		outline: 2px solid var(--primary-color);
+		outline-offset: 2px;
+		border-radius: 4px;
 	}
 	.text {
+		max-width: 100%;
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
+		font-size: 0.85rem;
+		font-weight: 700;
 	}
-	.srcs {
+	.host {
+		max-width: 100%;
+		overflow: hidden;
+		text-overflow: ellipsis;
+		white-space: nowrap;
+		font-size: 0.65rem;
+		color: var(--text-secondary);
+	}
+	.chg {
 		flex: none;
-		font-size: 0.55rem;
-		opacity: 0.65;
-		display: inline-flex;
+		font-size: 0.7rem;
+		font-weight: 700;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+		padding: 0.05rem 0.4rem;
+		border-radius: 999px;
+		color: var(--text-secondary);
 	}
-	.trend {
-		height: 1.3rem;
+	.card.hot .chg,
+	.card.new .chg {
+		color: var(--primary-color);
+		background: color-mix(in oklab, var(--primary-color) 16%, transparent);
 	}
-	.trend svg {
+	.card.up .chg {
+		color: var(--text-primary);
+	}
+	.hero {
+		display: flex;
+		align-items: baseline;
+		gap: 0.3rem;
+		font-variant-numeric: tabular-nums;
+	}
+	.hero b {
+		font-size: 1.45rem;
+		line-height: 1;
+	}
+	.unit {
+		font-size: 0.65rem;
+		color: var(--text-secondary);
+	}
+	.graph {
+		height: 2.4rem;
+	}
+	.graph svg {
 		display: block;
 		width: 100%;
 		height: 100%;
@@ -694,43 +776,74 @@
 	}
 	.line {
 		fill: none;
-		stroke-width: 1.6;
+		stroke-width: 1.8;
 		stroke-linecap: round;
 		stroke-linejoin: round;
 		vector-effect: non-scaling-stroke;
 	}
-	.total {
+	.blocks {
+		display: flex;
+		flex-direction: column;
+		gap: 0.15rem;
+		margin-top: 0.15rem;
+	}
+	.block {
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+		column-gap: 0.6rem;
+		row-gap: 0.05rem;
+		padding: 0.3rem 0.4rem;
+		background: color-mix(in oklab, var(--surface) 60%, transparent);
+		border: none;
+		border-radius: var(--radius-control);
+		font: inherit;
+		color: var(--text-primary);
+		text-align: left;
+		cursor: pointer;
+	}
+	.block:hover:not(:disabled) {
+		background: var(--surface);
+	}
+	.block:disabled {
+		cursor: default;
+		color: var(--text-primary);
+	}
+	.bhead {
+		grid-column: 1 / -1;
 		display: flex;
 		align-items: baseline;
-		justify-content: flex-end;
-		gap: 0.25rem;
+		gap: 0.3rem;
+		font-size: 0.72rem;
 		font-variant-numeric: tabular-nums;
+	}
+	.bname {
+		flex: 1;
+		color: var(--text-secondary);
+		font-size: 0.65rem;
+		font-weight: 600;
+		text-transform: uppercase;
+		letter-spacing: 0.04em;
+	}
+	.ico {
+		font-size: 0.6rem;
+	}
+	.fact {
+		display: flex;
+		justify-content: space-between;
+		gap: 0.4rem;
+		min-width: 0;
+		font-size: 0.68rem;
+	}
+	.flabel {
+		color: var(--text-secondary);
 		white-space: nowrap;
 	}
-	.total b {
-		font-size: 0.85rem;
-	}
-	.unit {
-		font-size: 0.58rem;
-		color: var(--text-secondary);
-	}
-	.chg {
-		justify-self: end;
-		font-size: 0.7rem;
-		font-weight: 700;
+	.fval {
+		font-weight: 600;
 		font-variant-numeric: tabular-nums;
+		overflow: hidden;
+		text-overflow: ellipsis;
 		white-space: nowrap;
-		padding: 0.05rem 0.35rem;
-		border-radius: 999px;
-		color: var(--text-secondary);
-	}
-	.row.hot .chg,
-	.row.new .chg {
-		color: var(--primary-color);
-		background: color-mix(in oklab, var(--primary-color) 16%, transparent);
-	}
-	.row.up .chg {
-		color: var(--text-primary);
 	}
 	.shimmer {
 		width: 2.2rem;
@@ -763,15 +876,6 @@
 		font-weight: 700;
 	}
 
-	/* Narrow widget: drop the little graph before squeezing the names. */
-	@container (max-width: 22rem) {
-		.row {
-			grid-template-columns: minmax(0, 1fr) 3.9rem 3rem;
-		}
-		.trend {
-			display: none;
-		}
-	}
 	@media (prefers-reduced-motion: reduce) {
 		.bar {
 			transition: none;

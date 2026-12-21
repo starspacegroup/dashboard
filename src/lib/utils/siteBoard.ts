@@ -35,6 +35,8 @@ export interface TrafficSeries {
 	values: number[];
 	/** Daily series only: the UTC day (YYYY-MM-DD) of each value. */
 	dates?: string[];
+	/** Other counts per point (same length as `values`), e.g. `signedIn`, `bytes`. Summed over the window for the card's facts. */
+	extra?: Record<string, number[]>;
 	/** Daily series only: the first day the fetch covered. Days before the first date with no row had no traffic. */
 	from?: string;
 }
@@ -54,14 +56,21 @@ export function shiftDay(day: string, n: number): string {
 	return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
 }
 
-function datedValues(rows: Record<string, unknown>[], dateKey: string, valueKey: string): Pick<TrafficSeries, 'values' | 'dates'> {
-	const points = rows
-		.map((r) => ({ d: isoDay(r[dateKey]), v: Math.max(0, finite(Number(r[valueKey]))) }))
-		.filter((p): p is { d: string; v: number } => p.d !== null)
-		.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
-	return points.length === rows.length
-		? { values: points.map((p) => p.v), dates: points.map((p) => p.d) }
-		: { values: clean(rows.map((r) => r[valueKey])) };
+function datedValues(
+	rows: Record<string, unknown>[],
+	dateKey: string,
+	valueKey: string,
+	extraKeys: Record<string, string> = {}
+): Pick<TrafficSeries, 'values' | 'dates' | 'extra'> {
+	const num = (v: unknown) => Math.max(0, finite(Number(v)));
+	const dated = rows.map((r) => ({ r, d: isoDay(r[dateKey]) }));
+	const allDated = dated.every((x) => x.d !== null);
+	const ordered = allDated ? [...dated].sort((a, b) => (a.d! < b.d! ? -1 : a.d! > b.d! ? 1 : 0)) : dated;
+	const extra: Record<string, number[]> = {};
+	for (const [name, key] of Object.entries(extraKeys)) extra[name] = ordered.map((x) => num(x.r[key]));
+	const out: Pick<TrafficSeries, 'values' | 'dates' | 'extra'> = { values: ordered.map((x) => num(x.r[valueKey])), extra };
+	if (allDated) out.dates = ordered.map((x) => x.d!);
+	return out;
 }
 
 /** Days a fetch must cover: the cache's age plus a few days, because a source can revise its latest days. */
@@ -84,22 +93,27 @@ export function spliceSeries(old: TrafficSeries | null | undefined, fresh: Traff
 	if (!old?.dates || !old.from || !fresh.dates || old.measure !== fresh.measure) return fresh;
 	const freshFrom = shiftDay(today, -(freshDays - 1));
 	const winFrom = shiftDay(today, -(days - 1));
+	const names = Object.keys(fresh.extra ?? {});
 	const values: number[] = [];
 	const dates: string[] = [];
+	const extra: Record<string, number[]> = Object.fromEntries(names.map((n) => [n, [] as number[]]));
 	old.dates.forEach((d, i) => {
 		if (d >= winFrom && d < freshFrom) {
 			dates.push(d);
 			values.push(old.values[i]);
+			for (const n of names) extra[n].push(old.extra?.[n]?.[i] ?? 0);
 		}
 	});
 	fresh.dates.forEach((d, i) => {
 		if (d >= winFrom && d >= freshFrom) {
 			dates.push(d);
 			values.push(fresh.values[i]);
+			for (const n of names) extra[n].push(fresh.extra![n][i] ?? 0);
 		}
 	});
-	return { measure: fresh.measure, values, dates, from: old.from <= winFrom ? winFrom : old.from };
+	return { measure: fresh.measure, values, dates, extra, from: old.from <= winFrom ? winFrom : old.from };
 }
+
 
 function clean(values: unknown[]): number[] {
 	return values.map((v) => Math.max(0, finite(Number(v))));
@@ -113,19 +127,27 @@ export function nebulakitTraffic(
 	if (!t) return null;
 	const rows = (days === 1 ? t.hourly : t.daily) ?? [];
 	if (!rows.length) return null;
-	if (days === 1) return { measure: 'views', values: clean(rows.map((r) => r.views)) };
-	return { measure: 'views', ...datedValues(rows as unknown as Record<string, unknown>[], 'day', 'views') };
+	if (days === 1) {
+		return { measure: 'views', values: clean(rows.map((r) => r.views)), extra: { signedIn: clean(rows.map((r) => (r as { signedIn?: number }).signedIn ?? 0)) } };
+	}
+	return { measure: 'views', ...datedValues(rows as unknown as Record<string, unknown>[], 'day', 'views', { signedIn: 'signedIn' }) };
 }
 
 export function cloudflareTraffic(
-	analytics: { series?: { requests?: number; date?: string }[] } | null | undefined
+	analytics: { series?: { requests?: number; date?: string; bytes?: number; cachedRequests?: number; threats?: number; pageViews?: number }[] } | null | undefined
 ): TrafficSeries | null {
 	const s = analytics?.series;
-	return s?.length ? { measure: 'requests', ...datedValues(s as Record<string, unknown>[], 'date', 'requests') } : null;
+	return s?.length ? { measure: 'requests', ...datedValues(s as Record<string, unknown>[], 'date', 'requests', {
+			bytes: 'bytes',
+			cached: 'cachedRequests',
+			threats: 'threats',
+			pageViews: 'pageViews'
+		})
+	} : null;
 }
 
 export function analyticsTraffic(rows: Record<string, string | number>[] | null | undefined): TrafficSeries | null {
-	return rows?.length ? { measure: 'sessions', ...datedValues(rows, 'date', 'sessions') } : null;
+	return rows?.length ? { measure: 'sessions', ...datedValues(rows, 'date', 'sessions', { pageViews: 'screenPageViews' }) } : null;
 }
 
 /** Highest first: people-only counts beat sessions, which beat every request (bots included). */
@@ -200,9 +222,15 @@ export interface SitePart {
 	widgetId?: string;
 	/** Where to send the user when there is no widget. */
 	url?: string;
+	/** Cloudflare only: `<key fingerprint>:<account id>`, so a widget for the account can claim the zone. */
+	group?: string;
 	traffic: TrafficSeries | null;
 	/** True once `host` came from the source itself (a GA data stream), not from a guess at the name. */
 	domainKnown?: boolean;
+	/** NebulaKit only: busiest page/source/country, from the last fetch that covered the whole window. */
+	tops?: Fact[];
+	/** When `tops` were last fetched over the whole window (ms). */
+	fullAt?: number;
 	state: 'loading' | 'ok' | 'error';
 	error?: string;
 }
@@ -217,6 +245,8 @@ export interface SiteRow {
 	traffic: TrafficSeries | null;
 	trend: Trend;
 	/** True until every source for this row has answered. */
+	/** One block per source that has numbers. */
+	sources: SourceBlock[];
 	loading: boolean;
 	error?: string;
 }
@@ -313,11 +343,98 @@ export function mergeSites(parts: SitePart[]): SiteRow[] {
 			url: group.find((p) => p.url)?.url,
 			traffic,
 			trend: trendOf(traffic?.values),
+			sources: sourceBlocks(group),
 			loading: group.some((p) => p.state === 'loading'),
 			// An error only shows when nothing else answered for the site.
 			error: !traffic && firstError ? firstError.error : undefined
 		};
 	});
+}
+
+// ─── Facts: the small numbers on a site's card ───────
+
+export interface Fact {
+	label: string;
+	value: string;
+}
+
+export function formatBytes(input: number): string {
+	const n = Math.max(0, finite(input));
+	if (n >= 1e12) return `${(n / 1e12).toFixed(1)} TB`;
+	if (n >= 1e9) return `${(n / 1e9).toFixed(1)} GB`;
+	if (n >= 1e6) return `${(n / 1e6).toFixed(1)} MB`;
+	if (n >= 1e3) return `${Math.round(n / 1e3)} kB`;
+	return `${Math.round(n)} B`;
+}
+
+const percent = (part: number, whole: number): string => (whole > 0 ? `${Math.min(100, Math.round((part / whole) * 100))}%` : '–');
+const total = (xs: number[] | undefined): number => (xs ?? []).reduce((a, b) => a + Math.max(0, finite(b)), 0);
+
+/** The busiest page, referrer and country in a NebulaKit summary, for the window it was fetched over. */
+export function nebulakitTops(
+	summary: { traffic?: { byPath?: { pathKey?: string }[]; referrers?: { referrerHost?: string }[]; countries?: { country?: string }[] } | null } | null | undefined
+): Fact[] {
+	const t = summary?.traffic;
+	const clip = (s: string) => (s.length > 22 ? `${s.slice(0, 21)}…` : s);
+	const out: Fact[] = [];
+	const page = t?.byPath?.[0]?.pathKey;
+	const ref = t?.referrers?.[0]?.referrerHost;
+	const country = t?.countries?.find((c) => c.country && c.country !== '(unknown)')?.country;
+	if (page) out.push({ label: 'Top page', value: clip(page) });
+	if (ref) out.push({ label: 'Top source', value: clip(ref) });
+	if (country) out.push({ label: 'Top country', value: clip(country) });
+	return out;
+}
+
+/** What one source says about a site beyond its headline number, most useful first. */
+export function factsOf(part: SitePart): Fact[] {
+	const t = part.traffic;
+	if (!t) return [];
+	const ex = t.extra ?? {};
+	const out: Fact[] = [];
+	if (part.kind === 'nebulakit') {
+		if (ex.signedIn) out.push({ label: 'Signed in', value: percent(total(ex.signedIn), total(t.values)) });
+		out.push(...(part.tops ?? []));
+	} else if (part.kind === 'analytics') {
+		const pv = total(ex.pageViews);
+		if (pv > 0) {
+			out.push({ label: 'Page views', value: compactNumber(pv) });
+			const sessions = total(t.values);
+			if (sessions > 0) out.push({ label: 'Pages / session', value: (pv / sessions).toFixed(1) });
+		}
+	} else {
+		if (ex.bytes) out.push({ label: 'Bandwidth', value: formatBytes(total(ex.bytes)) });
+		if (ex.cached) out.push({ label: 'Cached', value: percent(total(ex.cached), total(t.values)) });
+		if (ex.threats) out.push({ label: 'Threats', value: compactNumber(total(ex.threats)) });
+	}
+	return out;
+}
+
+/** One source's block on a site's card: its own headline number, never summed with another source's. */
+export interface SourceBlock {
+	kind: SourceKind;
+	total: string;
+	unit: string;
+	facts: Fact[];
+	widgetId?: string;
+	url?: string;
+}
+
+const KIND_ORDER: Record<SourceKind, number> = { nebulakit: 0, analytics: 1, cloudflare: 2 };
+
+/** Every source that has numbers for the site, NebulaKit first, each with up to `max` facts. */
+export function sourceBlocks(parts: SitePart[], max = 3): SourceBlock[] {
+	return [...parts]
+		.sort((a, b) => KIND_ORDER[a.kind] - KIND_ORDER[b.kind])
+		.filter((p) => p.traffic)
+		.map((p) => ({
+			kind: p.kind,
+			total: compactNumber(total(p.traffic!.values)),
+			unit: MEASURE_LABEL[p.traffic!.measure],
+			facts: factsOf(p).slice(0, max),
+			widgetId: p.widgetId,
+			url: p.url
+		}));
 }
 
 // ─── Ranking ─────────────────────────────────────────

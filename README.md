@@ -29,8 +29,9 @@ Pages.
   the site's Admin → Analytics page, confirm, done (see below)
 - 🧮 **Stats Summary Widget**: Every site you already have a widget for, in one
   ranked list. It merges the same site across NebulaKit, Google Analytics and its
-  Cloudflare domain, draws a trend graph per site, and flags the ones that are busier
-  lately (▲). Switch the window (24h / 7d / 30d) and sort by traffic, trend or name.
+  Cloudflare domain into one card per site: a trend graph, a headline number, and
+  each source's own facts (bandwidth, signed-in share, top page, pages per session…).
+  Busier sites are flagged (▲). Switch the window (24h / 7d / 30d) and sort by traffic, trend or name.
   It needs no setup and keeps a local copy, so it opens instantly and refetches only
   the last few days.
 - 📊 **Google Analytics Widget**: Connect a GA4 property for realtime and
