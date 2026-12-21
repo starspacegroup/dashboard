@@ -126,3 +126,7 @@ instance, so it costs no extra requests.
 ### Weather widgets in the live view
 
 A highlighted weather widget shows a mini copy of the real widget (orb, moon, forecast icons, graph, header), scaled to 60% with CSS `zoom`, beside a text card with the current reading ("Weather now"). The mirror refreshes every second like any live view. The card loads the reading from the widget's own location through the light preview endpoint. It has no add buttons, and readings are cleared each time the palette opens.
+
+### Place previews are the full widget too
+
+Typing a place shows the same mini widget beside the reading. A place that is already on the dashboard mirrors that widget. A new place gets a real, inert weather widget built from its location (id `preview-<lat>,<lon>`, nothing saved). Its full forecast takes a moment to load, so the text card loads first. The preview widgets' cached forecasts are removed when the palette closes.

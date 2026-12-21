@@ -4,6 +4,8 @@
 	import { fly, fade } from 'svelte/transition';
 	import { get } from 'svelte/store';
 	import { widgets, sections } from '$lib/stores/widgets';
+	import Widget from '$lib/components/Widget.svelte';
+	import WeatherWidget from '$lib/components/WeatherWidget.svelte';
 	import { goToWidget } from '$lib/stores/widgetCommands';
 	import { revealWidget } from '$lib/utils/revealWidget';
 	import { findWeatherWidgetAt, looksLikePlaceQuery, newWeatherWidget, type Place } from '$lib/utils/placeSearch';
@@ -211,10 +213,19 @@
 		: undefined;
 	$: if (isOpen && widgetPlace && typeof widgetPlace.lat === 'number') void loadPreview(widgetPlace);
 	$: if (!isOpen) previews = new Map(); // fresh readings each time the palette opens
+	// Preview widgets cache their forecast under their own throwaway id; don't keep those.
+	$: if (!isOpen && typeof localStorage !== 'undefined') {
+		Object.keys(localStorage)
+			.filter((k) => k.startsWith('dashboard-weather-data-preview-'))
+			.forEach((k) => localStorage.removeItem(k));
+	}
 	$: cardPlace = activePlace ?? (widgetPlace && typeof widgetPlace.lat === 'number' ? widgetPlace : undefined);
 	$: cardPreview = cardPlace ? previews.get(placeKey(cardPlace)) : undefined;
 
-	$: activeWidgetId = !activePlace ? highlightedWidgetId : '';
+	// A place already on the dashboard mirrors that widget; a new place gets a real
+	// (inert) weather widget of its own, so the preview is the full thing either way.
+	$: activeWidgetId = activePlace ? (activePlaceCmd?.existingWidgetId ?? '') : highlightedWidgetId;
+	$: previewWidget = activePlace && !activeWidgetId ? { ...newWeatherWidget(activePlace, 0, 0), id: `preview-${placeKey(activePlace)}` } : null;
 
 	function renderLive() {
 		if (!liveFrame || !activeWidgetId) return;
@@ -354,9 +365,17 @@
 			</div>
 
 			{#if cardPlace}
-				<div class="place-preview" class:has-mirror={!activePlace && activeWidgetId} aria-live="polite">
-					{#if !activePlace && activeWidgetId}
+				<div class="place-preview" class:has-mirror={!!activeWidgetId || !!previewWidget} aria-live="polite">
+					{#if activeWidgetId}
 						<div class="live-view-frame weather-frame" bind:this={liveFrame}></div>
+					{:else if previewWidget}
+						{#key previewWidget.id}
+							<div class="live-view-frame weather-frame" inert>
+								<Widget widget={previewWidget}>
+									<WeatherWidget widget={previewWidget} />
+								</Widget>
+							</div>
+						{/key}
 					{/if}
 					<div class="place-preview-head">
 						<span class="place-preview-name">{cardPlace.displayName ?? cardPlace.name}</span>
