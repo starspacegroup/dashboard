@@ -135,7 +135,9 @@ rather than silently emptying the list.
 `StatsSummaryWidget.svelte` is one ranked list of **every site** the dashboard can see, one row per site, with a
 trend graph, the traffic total, and a "busier lately" chip. It has no connection of its own: it reads the
 NebulaKit site pool, every key in the Cloudflare pool (accounts → zones → zone analytics) and the Google
-Analytics connection (properties → report), so 100 sites show without a widget each. Only the window (24h/7d/30d)
+Analytics connection (properties → report). **Only sites that already have a widget get a row** (a NebulaKit widget's
+site, a Google Analytics widget's property); a Cloudflare domain is fetched and shown only when it holds one of those
+sites, so a 100-zone account adds no rows of its own. Only the window (24h/7d/30d)
 and sort (Traffic / Trending / A–Z) are saved, in `config.statsSummary`.
 - **Merging** (`utils/siteBoard.ts`, `mergeSites`): the same site seen by several sources becomes one row. Parts
   meet on a domain: a NebulaKit host inside a Cloudflare zone (`preview.example.com` in `example.com`) joins that

@@ -93,8 +93,23 @@
 		return map;
 	})();
 
+	// Only sites that already have a widget on the dashboard get a row; their Cloudflare domains ride along.
+	$: coverage = (() => {
+		const nk = new Set<string>();
+		const ga = new Set<string>();
+		for (const w of $widgets as Widget[]) {
+			if (w.type === 'nebulakit') {
+				const site = resolveSite($nebulakitSites.sites, w.config?.nebulakit?.siteId);
+				if (site) nk.add(site.id);
+			} else if (w.type === 'google-analytics' && w.config?.analytics?.propertyId) {
+				ga.add(w.config.analytics.propertyId);
+			}
+		}
+		return { nk, ga, key: JSON.stringify([[...nk].sort(), [...ga].sort()]) };
+	})();
+
 	$: allParts = Object.values(parts).map((p) => (widgetBySite[p.id] ? { ...p, widgetId: widgetBySite[p.id] } : p));
-	$: rows = mergeSites(allParts);
+	$: rows = mergeSites(allParts).filter((r) => r.parts.some((p) => p.kind !== 'cloudflare'));
 	$: ranked = rankSites(rows, sort, query);
 	$: maxes = maxByMeasure(rows);
 	$: info = summarize(rows);
@@ -185,7 +200,7 @@
 	}
 
 	function nebulakitTasks(gen: number): Task[] {
-		const sites = $nebulakitSites.sites;
+		const sites = $nebulakitSites.sites.filter((s) => coverage.nk.has(s.id));
 		addParts(
 			gen,
 			sites.map((s) => ({
@@ -213,6 +228,7 @@
 	}
 
 	async function cloudflareTasks(gen: number): Promise<Task[]> {
+		if (coverage.nk.size + coverage.ga.size === 0) return [];
 		const tokens = [...new Set($cloudflareCredentials.credentials.map((c) => c.token).filter(Boolean))];
 		const tasks: Task[] = [];
 		const seen = new Set<string>();
@@ -230,20 +246,27 @@
 						if (!z.ok) continue;
 						const zones = ((z.data.zones ?? []) as { id: string; name: string }[]).filter((zone) => !seen.has(zone.id));
 						zones.forEach((zone) => seen.add(zone.id));
-						addParts(
-							gen,
-							zones.map((zone) => ({
-								kind: 'cloudflare' as const,
-								id: `cf:${zone.id}`,
-								name: zone.name,
-								host: hostOf(zone.name),
-								url: FALLBACK_URL.cloudflare,
-								traffic: null,
-								state: 'loading' as const
-							}))
-						);
 						for (const zone of zones) {
 							tasks.push(async () => {
+								// A domain is only shown, and only fetched, when a site we have a widget for lives in it.
+								const zoneHost = hostOf(zone.name);
+								const claimed =
+									zoneHost &&
+									Object.values(parts).some(
+										(x) => x.kind !== 'cloudflare' && x.host && (x.host === zoneHost || x.host.endsWith('.' + zoneHost))
+									);
+								if (!claimed) return;
+								addParts(gen, [
+									{
+										kind: 'cloudflare' as const,
+										id: `cf:${zone.id}`,
+										name: zone.name,
+										host: zoneHost,
+										url: FALLBACK_URL.cloudflare,
+										traffic: null,
+										state: 'loading' as const
+									}
+								]);
 								const used = plan(`cf:${zone.id}`);
 								const r = await post(
 									`/api/cloudflare?${new URLSearchParams({ action: 'zone-analytics', zoneId: zone.id, days: String(used) })}`,
@@ -279,7 +302,7 @@
 				notice(gen, 'analytics', f.reconnect ? 'Google Analytics needs reconnecting; its properties are left out.' : `Google Analytics: ${f.text}`);
 				return [];
 			}
-			const props = (r.data.properties ?? []) as { propertyId: string; displayName: string }[];
+			const props = ((r.data.properties ?? []) as { propertyId: string; displayName: string }[]).filter((p) => coverage.ga.has(p.propertyId));
 			addParts(
 				gen,
 				props.map((p) => ({
@@ -295,12 +318,13 @@
 			return props.map((p) => async () => {
 				// The property's real domain, so it can join its Cloudflare and NebulaKit rows.
 				if (!cachedById[`ga:${p.propertyId}`]?.domainKnown) {
-					post(`/api/analytics?${new URLSearchParams({ action: 'domains', propertyId: p.propertyId })}`, { refreshToken: token })
-						.then((d) => {
-							const host = pickHost(d.ok ? ((d.data.domains ?? []) as string[]) : []);
-							if (host) setPart(gen, `ga:${p.propertyId}`, { host, domainKnown: true });
-						})
-						.catch(() => {});
+					try {
+						const d = await post(`/api/analytics?${new URLSearchParams({ action: 'domains', propertyId: p.propertyId })}`, { refreshToken: token });
+						const host = pickHost(d.ok ? ((d.data.domains ?? []) as string[]) : []);
+						if (host) setPart(gen, `ga:${p.propertyId}`, { host, domainKnown: true });
+					} catch {
+						// Best effort: the name-based guess stays.
+					}
 				}
 				const used = plan(`ga:${p.propertyId}`);
 				const rep = await post(
@@ -345,7 +369,9 @@
 		// Rows appear as soon as each source lists its sites; the numbers fill in after.
 		const nk = nebulakitTasks(gen);
 		const [cf, ga] = await Promise.all([cloudflareTasks(gen), analyticsTasks(gen)]);
-		await runQueue([...nk, ...cf, ...ga], gen);
+		// Cloudflare last: it needs the other sources' domains to know which zones to show.
+		await runQueue([...nk, ...ga], gen);
+		await runQueue(cf, gen);
 		if (gen !== generation) return;
 		parts = Object.fromEntries(Object.entries(parts).filter(([id]) => listed.has(id)));
 		saveCache();
@@ -355,7 +381,8 @@
 	$: connections = JSON.stringify([
 		$nebulakitSites.sites.map((s) => [s.id, s.url, s.token, s.label]),
 		$cloudflareCredentials.credentials.map((c) => c.token),
-		$analyticsConnection.refreshToken
+		$analyticsConnection.refreshToken,
+		coverage.key
 	]);
 	$: signature = `${days}|${connections}`;
 	let lastSignature = '';
@@ -422,7 +449,7 @@
 		<p class="note">Loading sites…</p>
 	{:else if rows.length === 0}
 		<p class="note">
-			Connect a NebulaKit site, a Cloudflare key or Google Analytics, and every site shows up here, side by side.
+			Add a NebulaKit or Google Analytics widget and its site shows up here, with its Cloudflare domain and a trend graph.
 		</p>
 	{:else}
 		<p class="summary" aria-live="polite">

@@ -27,11 +27,12 @@ Pages.
   audience, growth and Cloudflare plan usage — the same numbers as its own
   admin dashboard, read-only. **One click:** press *Add to StarSpace Dashboard* on
   the site's Admin → Analytics page, confirm, done (see below)
-- 🧮 **Stats Summary Widget**: Every site you have, in one ranked list. It merges the
-  same site across NebulaKit, Cloudflare and Google Analytics, draws a trend graph
-  per site, and flags the ones that are busier lately (▲) so you can spot a spike
-  among a hundred sites at a glance. Switch the window (24h / 7d / 30d) and sort by
-  traffic, trend or name. It needs no setup: it uses the connections you already made.
+- 🧮 **Stats Summary Widget**: Every site you already have a widget for, in one
+  ranked list. It merges the same site across NebulaKit, Google Analytics and its
+  Cloudflare domain, draws a trend graph per site, and flags the ones that are busier
+  lately (▲). Switch the window (24h / 7d / 30d) and sort by traffic, trend or name.
+  It needs no setup and keeps a local copy, so it opens instantly and refetches only
+  the last few days.
 - 📊 **Google Analytics Widget**: Connect a GA4 property for realtime and
   historical traffic (needs `GA_OAUTH_CLIENT_ID`/`GA_OAUTH_CLIENT_SECRET`)
 - 🪙 **Crypto Widget**: Spot price and chart for any CoinGecko-listed coin
