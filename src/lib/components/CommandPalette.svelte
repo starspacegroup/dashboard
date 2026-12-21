@@ -214,7 +214,7 @@
 	$: cardPlace = activePlace ?? (widgetPlace && typeof widgetPlace.lat === 'number' ? widgetPlace : undefined);
 	$: cardPreview = cardPlace ? previews.get(placeKey(cardPlace)) : undefined;
 
-	$: activeWidgetId = !activePlace && !cardPlace ? highlightedWidgetId : '';
+	$: activeWidgetId = !activePlace ? highlightedWidgetId : '';
 
 	function renderLive() {
 		if (!liveFrame || !activeWidgetId) return;
@@ -354,7 +354,10 @@
 			</div>
 
 			{#if cardPlace}
-				<div class="place-preview" aria-live="polite">
+				<div class="place-preview" class:has-mirror={!activePlace && activeWidgetId} aria-live="polite">
+					{#if !activePlace && activeWidgetId}
+						<div class="live-view-frame weather-frame" bind:this={liveFrame}></div>
+					{/if}
 					<div class="place-preview-head">
 						<span class="place-preview-name">{cardPlace.displayName ?? cardPlace.name}</span>
 						<span class="place-preview-tag">{activePlace ? 'Weather preview' : 'Weather now'}</span>
@@ -690,6 +693,33 @@
 		user-select: none;
 		-webkit-mask-image: linear-gradient(to bottom, var(--surface) 80%, transparent);
 		mask-image: linear-gradient(to bottom, var(--surface) 80%, transparent);
+	}
+
+	/* Weather: the whole widget (orb, moon, graph, forecast) shrunk to sit beside the reading. */
+	.place-preview.has-mirror {
+		display: grid;
+		grid-template-columns: 13rem 1fr;
+		column-gap: 1rem;
+		align-content: start;
+	}
+
+	.place-preview.has-mirror > :not(.weather-frame) {
+		grid-column: 2;
+	}
+
+	.weather-frame {
+		grid-column: 1;
+		grid-row: 1 / span 4;
+		max-height: none;
+		margin: 0;
+		zoom: 0.6;
+		-webkit-mask-image: none;
+		mask-image: none;
+	}
+
+	.weather-frame :global(.widget) {
+		max-width: 340px;
+		box-shadow: none;
 	}
 
 	.live-view-frame :global(.widget) {

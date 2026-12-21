@@ -125,4 +125,4 @@ instance, so it costs no extra requests.
 
 ### Weather widgets in the live view
 
-A weather widget is tall, and its reading sits below the live view's 240px fold. Its data may also be unloaded while it is collapsed. So for a highlighted weather widget the palette shows the same card as a place preview ("Weather now"), loaded from the widget's own location. It has no add buttons. Readings are cleared each time the palette opens, so they are fresh.
+A highlighted weather widget shows a mini copy of the real widget (orb, moon, forecast icons, graph, header), scaled to 60% with CSS `zoom`, beside a text card with the current reading ("Weather now"). The mirror refreshes every second like any live view. The card loads the reading from the widget's own location through the light preview endpoint. It has no add buttons, and readings are cleared each time the palette opens.
