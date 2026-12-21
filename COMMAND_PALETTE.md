@@ -131,3 +131,5 @@ A searched place, or a highlighted weather widget, shows the whole weather widge
 - Only other widget types still use the page-mirror live view.
 - A place gets "Go to widget" / "Add another" / "Add weather widget" buttons under the preview.
 - `/api/weather/preview` is no longer used by the palette.
+
+The weather preview follows the **highlighted row** only: a place row shows that place, a weather widget row shows that widget, and any other row shows no weather. The first place found is not previewed while another row is highlighted. If the server can't name a place ("Unknown Location"), the widget shows the name of the location it was given.

@@ -150,9 +150,10 @@
 		scheduleLookup();
 	}
 
-	// The preview follows the highlighted place, else the first one found.
-	$: activePlaceCmd =
-		filteredCommands[selectedIndex]?.place ? filteredCommands[selectedIndex] : placeRows[0];
+	// The preview follows the highlighted row.
+	// Only when the highlighted row is itself a place: a preview of some other place
+	// than the one you are pointing at is just noise.
+	$: activePlaceCmd = filteredCommands[selectedIndex]?.place ? filteredCommands[selectedIndex] : undefined;
 	$: activePlace = activePlaceCmd?.place;
 
 	// ── Live view: a mirror of the highlighted widget, refreshed while it's up ──

@@ -893,7 +893,10 @@
 		windSpeed = data.windSpeed || 0;
 		windDirection = data.windDirection || 0;
 		windGust = data.windGust || 0;
-		location = data.location;
+		// When the server's place-name lookup fails it answers "Unknown Location"; the
+		// location the user picked already has a name, so show that instead.
+		const pickedName = widget.config?.location?.displayName || widget.config?.location?.name;
+		location = data.location === 'Unknown Location' && pickedName ? pickedName : data.location;
 		alerts = data.alerts || [];
 		description = data.description || '';
 		hourlyData = data.hourly || [];
@@ -924,8 +927,8 @@
 		hasLocationData = true;
 		
 		// Update city name for widget title
-		if (data.location) {
-			cityName = data.location.split(',')[0].trim(); // Get just the city name
+		if (location) {
+			cityName = location.split(',')[0].trim(); // Get just the city name
 		}
 		
 		// Store raw condition for weather animations
