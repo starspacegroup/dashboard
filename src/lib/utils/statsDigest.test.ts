@@ -7,6 +7,10 @@ import {
 	compactBytes,
 	compactNumber,
 	nebulakitStats,
+	analyticsSeries,
+	cloudflareSeries,
+	nebulakitSeries,
+	sparkPath,
 	percentOf
 } from './statsDigest';
 
@@ -101,5 +105,39 @@ describe('nebulakitStats', () => {
 	it('handles a site with nothing yet', () => {
 		expect(nebulakitStats(null, 7)).toEqual([]);
 		expect(nebulakitStats({ stats: null, traffic: null, usage: null }, 7)).toEqual([]);
+	});
+});
+
+describe('series and sparkPath', () => {
+	it('picks sessions first, then the first known metric', () => {
+		const rows = [{ date: 'a', sessions: 1, totalUsers: 5 }, { date: 'b', sessions: 3, totalUsers: 6 }];
+		expect(analyticsSeries(rows, ['totalUsers', 'sessions'])?.values).toEqual([1, 3]);
+		expect(analyticsSeries(rows, ['totalUsers'])?.label).toBe('Users');
+		expect(analyticsSeries([], ['sessions'])).toBeNull();
+		expect(analyticsSeries(rows, ['bogus'])).toBeNull();
+	});
+	it('reads the other two sources', () => {
+		expect(cloudflareSeries({ series: [{ requests: 4 }, { requests: 9 }] })?.values).toEqual([4, 9]);
+		expect(cloudflareSeries(null)).toBeNull();
+		const traffic = { daily: [{ views: 2, signedIn: 0 }], hourly: [{ views: 1, signedIn: 0 }, { views: 5, signedIn: 0 }] };
+		expect(nebulakitSeries({ traffic }, 1)?.values).toEqual([1, 5]);
+		expect(nebulakitSeries({ traffic: { daily: [], hourly: [] } }, 7)).toBeNull();
+	});
+	it('needs two points and handles a flat line', () => {
+		expect(sparkPath([5], 100, 20)).toBeNull();
+		const flat = sparkPath([3, 3, 3], 100, 20)!;
+		expect(flat.line).not.toMatch(/NaN/);
+	});
+	it('keeps every point inside the box, whatever the numbers', () => {
+		fc.assert(
+			fc.property(fc.array(anyNumber, { minLength: 2, maxLength: 60 }), (vals) => {
+				const p = sparkPath(vals, 120, 30);
+				expect(p).not.toBeNull();
+				expect(clean(p!.line + p!.area)).toBe(true);
+				expect(p!.last.y).toBeGreaterThanOrEqual(0);
+				expect(p!.last.y).toBeLessThanOrEqual(30);
+				expect(p!.last.x).toBeLessThanOrEqual(120);
+			})
+		);
 	});
 });

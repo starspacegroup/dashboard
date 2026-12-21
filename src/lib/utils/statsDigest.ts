@@ -18,7 +18,8 @@ export interface DigestStat {
 export const MAX_STATS = 4;
 
 function finite(n: unknown): number {
-	return typeof n === 'number' && Number.isFinite(n) ? n : 0;
+	// Clamped so later maths (x100, differences) can't overflow to Infinity.
+	return typeof n === 'number' && Number.isFinite(n) ? Math.max(-1e15, Math.min(1e15, n)) : 0;
 }
 
 export function compactNumber(input: number): string {
@@ -145,4 +146,73 @@ export function nebulakitStats(summary: NebulaKitSummaryLike | null | undefined,
 		out.push({ label: 'Free-plan use', value: `${p}%`, tone });
 	}
 	return out.slice(0, MAX_STATS);
+}
+
+// ─── Trend lines ─────────────────────────────────────
+
+export interface DigestSeries {
+	/** What the line shows, e.g. "Sessions". */
+	label: string;
+	/** `metricColors` id, so the colour matches the same metric in the full widgets. */
+	metric: string;
+	values: number[];
+}
+
+function cleanSeries(values: unknown[]): number[] {
+	return values.map((v) => Math.max(0, finite(Number(v))));
+}
+
+export function analyticsSeries(
+	rows: Record<string, string | number>[] | null | undefined,
+	metrics: string[] | undefined
+): DigestSeries | null {
+	if (!rows?.length) return null;
+	const id = (metrics ?? []).includes('sessions') ? 'sessions' : (metrics ?? []).find((m) => m in GA_METRICS);
+	if (!id) return null;
+	return { label: GA_METRICS[id].label, metric: id, values: cleanSeries(rows.map((r) => r[id])) };
+}
+
+export function cloudflareSeries(overview: { series?: { requests?: number }[] } | null | undefined): DigestSeries | null {
+	const s = overview?.series;
+	if (!s?.length) return null;
+	return { label: 'Requests', metric: 'requests', values: cleanSeries(s.map((p) => p.requests)) };
+}
+
+export function nebulakitSeries(summary: NebulaKitSummaryLike | null | undefined, days: number): DigestSeries | null {
+	const t = summary?.traffic;
+	if (!t) return null;
+	const rows = (days === 1 ? t.hourly : t.daily) ?? [];
+	if (!rows.length) return null;
+	return { label: 'Views', metric: 'views', values: cleanSeries(rows.map((r) => r.views)) };
+}
+
+/**
+ * SVG path data for a sparkline in a `width` × `height` box. `line` is the
+ * stroke, `area` the same line closed down to the baseline, `last` the end
+ * point (for a dot). Null when there are fewer than two points to draw.
+ * A flat series draws a flat line in the middle rather than dividing by zero.
+ */
+export function sparkPath(
+	values: number[],
+	width: number,
+	height: number,
+	pad = 3
+): { line: string; area: string; last: { x: number; y: number } } | null {
+	// Clamp so max - min can't overflow to Infinity and turn the path into NaN.
+	const v = values.map((n) => Math.max(-1e15, Math.min(1e15, finite(n))));
+	if (v.length < 2) return null;
+	const min = Math.min(...v);
+	const max = Math.max(...v);
+	const span = max - min;
+	const innerW = Math.max(1, width - pad * 2);
+	const innerH = Math.max(1, height - pad * 2);
+	const pts = v.map((n, i) => ({
+		x: pad + (i / (v.length - 1)) * innerW,
+		y: span === 0 ? height / 2 : pad + (1 - (n - min) / span) * innerH
+	}));
+	const r = (n: number) => Math.round(n * 100) / 100;
+	const line = 'M' + pts.map((p) => `${r(p.x)},${r(p.y)}`).join(' L');
+	const last = pts[pts.length - 1];
+	const area = `${line} L${r(last.x)},${height} L${r(pts[0].x)},${height} Z`;
+	return { line, area, last: { x: r(last.x), y: r(last.y) } };
 }
