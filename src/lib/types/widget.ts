@@ -63,6 +63,10 @@ export interface WidgetConfig {
 		days?: number; // Analytics window in days (1, 7, 14, 30)
 		plan?: 'free' | 'paid'; // Which limit tier drives the usage meters
 	};
+	statsSummary?: {
+		days?: number; // Window in days (1, 7, 30)
+		sort?: 'traffic' | 'trending' | 'name';
+	};
 	nebulakit?: {
 		siteId?: string; // Which saved NebulaKit site (nebulakitSites) this widget shows; '' = explicitly none
 		view?: 'overview' | 'traffic' | 'audience' | 'usage'; // Active tab

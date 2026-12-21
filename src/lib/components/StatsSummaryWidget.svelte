@@ -1,368 +1,673 @@
 <script lang="ts">
-	import { onDestroy } from 'svelte';
+	import { onMount, onDestroy } from 'svelte';
 	import { browser } from '$app/environment';
 	import type { Widget } from '$lib/types/widget';
 	import { widgets } from '$lib/stores/widgets';
 	import { analyticsConnection } from '$lib/stores/analyticsConnection';
-	import { cloudflareCredentials, resolveToken } from '$lib/stores/cloudflareCredentials';
+	import { cloudflareCredentials } from '$lib/stores/cloudflareCredentials';
 	import { nebulakitSites, resolveSite } from '$lib/stores/nebulakitSites';
 	import { revealWidget } from '$lib/utils/revealWidget';
+	import { metricColor } from '$lib/utils/metricColors';
 	import {
-		analyticsStats,
-		cloudflareStats,
-		nebulakitStats,
-		type DigestStat
-	} from '$lib/utils/statsDigest';
+		MEASURE_LABEL,
+		analyticsTraffic,
+		barShare,
+		cloudflareTraffic,
+		compactNumber,
+		formatChange,
+		hostInName,
+		hostOf,
+		maxByMeasure,
+		mergeSites,
+		nebulakitTraffic,
+		rankSites,
+		sparkPath,
+		summarize,
+		type SiteRow,
+		type SitePart,
+		type SortMode,
+		type SourceKind,
+		type TrafficSeries
+	} from '$lib/utils/siteBoard';
 
-	// The widget needs no settings of its own: it summarises whichever stats
-	// widgets are on the dashboard, using their connections and their windows.
+	// A board of every site the dashboard can see, one row per site, merged across
+	// NebulaKit, Cloudflare and Google Analytics. It has no settings of its own:
+	// it uses the connections you already made. Only the time window and sort
+	// order are remembered (in this widget's config).
 	export let widget: Widget;
 
 	const REFRESH_INTERVAL = 5 * 60 * 1000;
-	const SOURCE_TYPES = ['google-analytics', 'cloudflare', 'nebulakit'] as const;
-	const META = {
-		'google-analytics': { icon: '📊', name: 'Analytics' },
-		cloudflare: { icon: '🟠', name: 'Cloudflare' },
-		nebulakit: { icon: '🌌', name: 'NebulaKit' }
-	} as const;
+	const CONCURRENCY = 5;
+	const SPARK_W = 100;
+	const SPARK_H = 24;
+	const SHOW_SEARCH_AT = 8;
 
-	type Status = 'loading' | 'ok' | 'error' | 'reconnect' | 'setup';
-	interface Row {
-		status: Status;
-		stats: DigestStat[];
-		message?: string;
-	}
-	interface Source {
-		id: string;
-		type: (typeof SOURCE_TYPES)[number];
-		name: string;
-		/** What the fetch needs; empty means the source widget isn't connected yet. */
-		request: { url: string; body: unknown; days: number } | null;
-		extra?: { url: string; body: unknown };
-		metrics?: string[];
-	}
+	const WINDOWS = [
+		{ days: 1, label: '24h', long: 'the last 24 hours', recent: 'last 6 hours' },
+		{ days: 7, label: '7d', long: 'the last 7 days', recent: 'last 2 days' },
+		{ days: 30, label: '30d', long: 'the last 30 days', recent: 'last 8 days' }
+	];
+	const SORTS: { id: SortMode; label: string; hint: string }[] = [
+		{ id: 'traffic', label: 'Traffic', hint: 'Busiest first' },
+		{ id: 'trending', label: 'Trending', hint: 'Biggest recent rise first' },
+		{ id: 'name', label: 'A–Z', hint: 'Alphabetical' }
+	];
+	const ICON: Record<SourceKind, string> = { nebulakit: '🌌', cloudflare: '🟠', analytics: '📊' };
+	const SOURCE_NAME: Record<SourceKind, string> = {
+		nebulakit: 'NebulaKit',
+		cloudflare: 'Cloudflare',
+		analytics: 'Google Analytics'
+	};
+	const FALLBACK_URL: Partial<Record<SourceKind, string>> = {
+		cloudflare: 'https://dash.cloudflare.com/',
+		analytics: 'https://analytics.google.com/'
+	};
 
-	$: sources = ($widgets as Widget[])
-		.filter((w) => w.id !== widget.id && (SOURCE_TYPES as readonly string[]).includes(w.type))
-		.map((w) => toSource(w, $analyticsConnection.refreshToken, $cloudflareCredentials.credentials, $nebulakitSites.sites));
+	const saved = widget.config?.statsSummary;
+	let days = WINDOWS.some((w) => w.days === saved?.days) ? saved!.days! : 7;
+	let sort: SortMode = SORTS.some((s) => s.id === saved?.sort) ? saved!.sort! : 'traffic';
+	let query = '';
 
-	function toSource(
-		w: Widget,
-		gaToken: string,
-		cfKeys: Parameters<typeof resolveToken>[0],
-		nkSites: Parameters<typeof resolveSite>[0]
-	): Source {
-		const type = w.type as Source['type'];
-		if (type === 'google-analytics') {
-			const c = w.config?.analytics;
-			const days = c?.days ?? 7;
-			const metrics = c?.metrics ?? ['sessions', 'totalUsers'];
-			const ok = !!(c?.propertyId && gaToken);
-			return {
-				id: w.id,
-				type,
-				name: c?.propertyName || w.title,
-				metrics,
-				request: ok
-					? {
-							url: `/api/analytics?${new URLSearchParams({ action: 'report', propertyId: c!.propertyId, metrics: metrics.join(','), days: String(days) })}`,
-							body: { refreshToken: gaToken },
-							days
-						}
-					: null,
-				extra: ok
-					? {
-							url: `/api/analytics?${new URLSearchParams({ action: 'realtime', propertyId: c!.propertyId })}`,
-							body: { refreshToken: gaToken }
-						}
-					: undefined
-			};
-		}
-		if (type === 'cloudflare') {
-			const c = w.config?.cloudflare;
-			const days = c?.days ?? 7;
-			const token = resolveToken(cfKeys, c?.credentialId);
-			const ok = !!(token && c?.accountId);
-			return {
-				id: w.id,
-				type,
-				name: c?.accountName || w.title,
-				request: ok
-					? {
-							url: `/api/cloudflare?${new URLSearchParams({ action: 'overview', accountId: c!.accountId!, days: String(days) })}`,
-							body: { apiToken: token },
-							days
-						}
-					: null
-			};
-		}
-		const c = w.config?.nebulakit;
-		const days = c?.days ?? 7;
-		const site = resolveSite(nkSites, c?.siteId);
-		return {
-			id: w.id,
-			type: 'nebulakit',
-			name: site?.label || w.title,
-			request: site
-				? {
-						url: `/api/nebulakit?${new URLSearchParams({ action: 'summary', days: String(days) })}`,
-						body: { url: site.url, token: site.token },
-						days
-					}
-				: null
-		};
-	}
-
-	let rows: Record<string, Row> = {};
-	// A fetch that finishes after its source changed or vanished must not write.
-	const generation: Record<string, string> = {};
+	// ─── Parts: one entry per site as one source sees it ─
+	let parts: Record<string, SitePart> = {};
+	let notices: Partial<Record<SourceKind, string>> = {};
+	let generation = 0;
 	let timer: ReturnType<typeof setInterval> | null = null;
+	let mounted = false;
 
-	function signature(s: Source): string {
-		return JSON.stringify([s.type, s.request, s.extra, s.metrics]);
+	// Which dashboard widget shows a given site, so a row can jump to it.
+	$: widgetBySite = (() => {
+		const map: Record<string, string> = {};
+		for (const w of $widgets as Widget[]) {
+			if (w.type === 'nebulakit') {
+				const site = resolveSite($nebulakitSites.sites, w.config?.nebulakit?.siteId);
+				if (site) map[`nk:${site.id}`] ??= w.id;
+			} else if (w.type === 'google-analytics' && w.config?.analytics?.propertyId) {
+				map[`ga:${w.config.analytics.propertyId}`] ??= w.id;
+			}
+		}
+		return map;
+	})();
+
+	$: allParts = Object.values(parts).map((p) => (widgetBySite[p.id] ? { ...p, widgetId: widgetBySite[p.id] } : p));
+	$: rows = mergeSites(allParts);
+	$: ranked = rankSites(rows, sort, query);
+	$: maxes = maxByMeasure(rows);
+	$: info = summarize(rows);
+	$: windowInfo = WINDOWS.find((w) => w.days === days) ?? WINDOWS[1];
+	$: noticeList = (Object.entries(notices) as [SourceKind, string][]).filter(([, m]) => m);
+
+	// ─── Talking to the APIs ────────────────────────────
+	interface Reply {
+		ok: boolean;
+		status: number;
+		data: any; // eslint-disable-line @typescript-eslint/no-explicit-any
 	}
-
-	async function post(url: string, body: unknown) {
+	async function post(url: string, body: unknown): Promise<Reply> {
 		const res = await fetch(url, {
 			method: 'POST',
 			headers: { 'Content-Type': 'application/json' },
 			body: JSON.stringify(body)
 		});
 		const data = await res.json().catch(() => ({}));
-		return { res, data };
+		return { ok: res.ok, status: res.status, data };
 	}
 
-	async function load(s: Source) {
-		if (!s.request) {
-			rows = { ...rows, [s.id]: { status: 'setup', stats: [] } };
-			return;
-		}
-		const sig = signature(s);
-		generation[s.id] = sig;
-		if (!rows[s.id] || rows[s.id].status === 'setup') rows = { ...rows, [s.id]: { status: 'loading', stats: [] } };
-		try {
-			const [main, extra] = await Promise.all([
-				post(s.request.url, s.request.body),
-				s.extra ? post(s.extra.url, s.extra.body).catch(() => null) : Promise.resolve(null)
-			]);
-			if (generation[s.id] !== sig) return;
-			if (!main.res.ok) {
-				const reconnect = main.data?.code === 'reconnect_required' || main.res.status === 401;
-				rows = {
-					...rows,
-					[s.id]: {
-						status: reconnect ? 'reconnect' : 'error',
-						stats: rows[s.id]?.stats ?? [],
-						message: main.data?.error || `HTTP ${main.res.status}`
+	function setPart(gen: number, id: string, patch: Partial<SitePart>) {
+		if (gen !== generation || !parts[id]) return;
+		parts = { ...parts, [id]: { ...parts[id], ...patch } };
+	}
+	function addParts(gen: number, list: SitePart[]) {
+		if (gen !== generation) return;
+		parts = { ...parts, ...Object.fromEntries(list.map((p) => [p.id, p])) };
+	}
+	function notice(gen: number, kind: SourceKind, message: string) {
+		if (gen === generation) notices = { ...notices, [kind]: message };
+	}
+	function failure(r: Reply): { reconnect: boolean; text: string } {
+		return { reconnect: r.data?.code === 'reconnect_required' || r.status === 401, text: r.data?.error || `HTTP ${r.status}` };
+	}
+
+	type Task = () => Promise<void>;
+
+	/** Run `tasks` a few at a time; a newer refresh (or unmount) stops the old one. */
+	async function runQueue(tasks: Task[], gen: number) {
+		let next = 0;
+		const worker = async () => {
+			while (next < tasks.length && gen === generation) {
+				const task = tasks[next++];
+				try {
+					await task();
+				} catch {
+					/* each task reports its own failure */
+				}
+			}
+		};
+		await Promise.all(Array.from({ length: Math.min(CONCURRENCY, tasks.length) }, worker));
+	}
+
+	function nebulakitTasks(gen: number): Task[] {
+		const sites = $nebulakitSites.sites;
+		addParts(
+			gen,
+			sites.map((s) => ({
+				kind: 'nebulakit' as const,
+				id: `nk:${s.id}`,
+				name: s.label || hostOf(s.url) || s.url,
+				host: hostOf(s.url),
+				url: s.url,
+				traffic: null,
+				state: 'loading' as const
+			}))
+		);
+		return sites.map((s) => async () => {
+			const r = await post(`/api/nebulakit?${new URLSearchParams({ action: 'summary', days: String(days) })}`, {
+				url: s.url,
+				token: s.token
+			});
+			if (r.ok) setPart(gen, `nk:${s.id}`, { traffic: nebulakitTraffic(r.data, days), state: 'ok', error: undefined });
+			else {
+				const f = failure(r);
+				setPart(gen, `nk:${s.id}`, { state: 'error', error: f.reconnect ? 'Reconnect needed' : f.text });
+			}
+		});
+	}
+
+	async function cloudflareTasks(gen: number): Promise<Task[]> {
+		const tokens = [...new Set($cloudflareCredentials.credentials.map((c) => c.token).filter(Boolean))];
+		const tasks: Task[] = [];
+		const seen = new Set<string>();
+		await Promise.all(
+			tokens.map(async (token) => {
+				try {
+					const acc = await post('/api/cloudflare?action=accounts', { apiToken: token });
+					if (!acc.ok) {
+						const f = failure(acc);
+						notice(gen, 'cloudflare', f.reconnect ? 'A Cloudflare key needs reconnecting; its domains are left out.' : `Cloudflare: ${f.text}`);
+						return;
 					}
-				};
-				return;
+					for (const account of acc.data.accounts ?? []) {
+						const z = await post(`/api/cloudflare?${new URLSearchParams({ action: 'zones', accountId: account.id })}`, { apiToken: token });
+						if (!z.ok) continue;
+						const zones = ((z.data.zones ?? []) as { id: string; name: string }[]).filter((zone) => !seen.has(zone.id));
+						zones.forEach((zone) => seen.add(zone.id));
+						addParts(
+							gen,
+							zones.map((zone) => ({
+								kind: 'cloudflare' as const,
+								id: `cf:${zone.id}`,
+								name: zone.name,
+								host: hostOf(zone.name),
+								url: FALLBACK_URL.cloudflare,
+								traffic: null,
+								state: 'loading' as const
+							}))
+						);
+						for (const zone of zones) {
+							tasks.push(async () => {
+								const r = await post(
+									`/api/cloudflare?${new URLSearchParams({ action: 'zone-analytics', zoneId: zone.id, days: String(days) })}`,
+									{ apiToken: token }
+								);
+								if (r.ok) setPart(gen, `cf:${zone.id}`, { traffic: cloudflareTraffic(r.data), state: 'ok', error: undefined });
+								else setPart(gen, `cf:${zone.id}`, { state: 'error', error: failure(r).text });
+							});
+						}
+					}
+				} catch {
+					notice(gen, 'cloudflare', 'Cloudflare could not be reached.');
+				}
+			})
+		);
+		return tasks;
+	}
+
+	async function analyticsTasks(gen: number): Promise<Task[]> {
+		const token = $analyticsConnection.refreshToken;
+		if (!token) return [];
+		try {
+			const r = await post('/api/analytics?action=properties', { refreshToken: token });
+			if (!r.ok) {
+				const f = failure(r);
+				notice(gen, 'analytics', f.reconnect ? 'Google Analytics needs reconnecting; its properties are left out.' : `Google Analytics: ${f.text}`);
+				return [];
 			}
-			const d = main.data;
-			const stats =
-				s.type === 'google-analytics'
-					? analyticsStats(d.totals, s.metrics, extra?.res.ok ? extra.data?.activeUsers : null)
-					: s.type === 'cloudflare'
-						? cloudflareStats(d)
-						: nebulakitStats(d, s.request.days);
-			rows = { ...rows, [s.id]: { status: 'ok', stats } };
-		} catch (e) {
-			if (generation[s.id] !== sig) return;
-			rows = {
-				...rows,
-				[s.id]: { status: 'error', stats: rows[s.id]?.stats ?? [], message: e instanceof Error ? e.message : 'Failed to load.' }
-			};
+			const props = (r.data.properties ?? []) as { propertyId: string; displayName: string }[];
+			addParts(
+				gen,
+				props.map((p) => ({
+					kind: 'analytics' as const,
+					id: `ga:${p.propertyId}`,
+					name: p.displayName,
+					host: hostInName(p.displayName),
+					url: FALLBACK_URL.analytics,
+					traffic: null,
+					state: 'loading' as const
+				}))
+			);
+			return props.map((p) => async () => {
+				const rep = await post(
+					`/api/analytics?${new URLSearchParams({ action: 'report', propertyId: p.propertyId, metrics: 'sessions', days: String(days) })}`,
+					{ refreshToken: token }
+				);
+				if (rep.ok) setPart(gen, `ga:${p.propertyId}`, { traffic: analyticsTraffic(rep.data.rows), state: 'ok', error: undefined });
+				else setPart(gen, `ga:${p.propertyId}`, { state: 'error', error: failure(rep).text });
+			});
+		} catch {
+			notice(gen, 'analytics', 'Google Analytics could not be reached.');
+			return [];
 		}
 	}
 
-	// Refetch only the sources whose request actually changed.
-	const seen: Record<string, string> = {};
-	function syncSources(list: Source[]) {
-		const ids = new Set(list.map((s) => s.id));
-		let dropped = false;
-		const next = { ...rows };
-		for (const id of Object.keys(seen)) {
-			if (!ids.has(id)) {
-				delete seen[id];
-				delete generation[id];
-				delete next[id];
-				dropped = true;
-			}
-		}
-		if (dropped) rows = next;
-		for (const s of list) {
-			const sig = signature(s);
-			if (seen[s.id] === sig) continue;
-			seen[s.id] = sig;
-			void load(s);
-		}
+	async function refresh() {
+		const gen = ++generation;
+		notices = {};
+		parts = {};
+		// Rows appear as soon as each source lists its sites; the numbers fill in after.
+		const nk = nebulakitTasks(gen);
+		const [cf, ga] = await Promise.all([cloudflareTasks(gen), analyticsTasks(gen)]);
+		await runQueue([...nk, ...cf, ...ga], gen);
 	}
-	$: if (browser) syncSources(sources);
 
-	function startTimer() {
-		if (timer) return;
+	// Refresh when the window or the connections change, not on every widget-store tick.
+	$: signature = JSON.stringify([
+		days,
+		$nebulakitSites.sites.map((s) => [s.id, s.url, s.token, s.label]),
+		$cloudflareCredentials.credentials.map((c) => c.token),
+		$analyticsConnection.refreshToken
+	]);
+	let lastSignature = '';
+	$: if (browser && mounted && signature !== lastSignature) {
+		lastSignature = signature;
+		void refresh();
+	}
+
+	onMount(() => {
+		mounted = true;
 		timer = setInterval(() => {
-			if (document.hidden) return;
-			for (const s of sources) void load(s);
+			if (!document.hidden) void refresh();
 		}, REFRESH_INTERVAL);
-	}
-	$: if (browser && sources.length) startTimer();
+	});
 	onDestroy(() => {
+		generation++;
 		if (timer) clearInterval(timer);
 	});
 
-	const problem = (r: Row | undefined) => (r?.status === 'error' || r?.status === 'reconnect') && !r.stats.length;
+	// ─── Controls ───────────────────────────────────────
+	function save() {
+		widgets.updateWidgetConfig(widget.id, { statsSummary: { days, sort } });
+	}
+	function setDays(d: number) {
+		if (d === days) return;
+		days = d;
+		save();
+	}
+	function setSort(s: SortMode) {
+		if (s === sort) return;
+		sort = s;
+		save();
+	}
+
+	function open(row: SiteRow) {
+		if (row.widgetId) revealWidget(row.widgetId);
+		else if (row.url) window.open(row.url, '_blank', 'noopener,noreferrer');
+	}
+	function actionHint(row: SiteRow): string {
+		if (row.widgetId) return 'Go to its widget';
+		const p = row.parts.find((x) => x.url && x.url === row.url);
+		return p ? `Open in ${SOURCE_NAME[p.kind]}` : '';
+	}
+	function describe(row: SiteRow): string {
+		if (!row.traffic) return `${row.name}: ${row.loading ? 'loading' : (row.error ?? 'no traffic data')}`;
+		const t = row.trend;
+		const mood =
+			t.state === 'hot' || t.state === 'up'
+				? `, busier lately (${formatChange(t)})`
+				: t.state === 'new'
+					? ', new traffic lately'
+					: t.state === 'down' || t.state === 'cool'
+						? `, quieter lately (${formatChange(t)})`
+						: '';
+		return `${row.name}: ${compactNumber(t.total)} ${MEASURE_LABEL[row.traffic.measure]} in ${windowInfo.long}${mood}`;
+	}
+	function colorFor(series: TrafficSeries): string {
+		return metricColor(series.measure);
+	}
 </script>
 
-<div class="summary">
-	{#if sources.length === 0}
-		<p class="empty">
-			Add an Analytics, Cloudflare or NebulaKit widget and its key numbers show up here.
+<div class="board">
+	{#if rows.length === 0 && !mounted}
+		<p class="note">Loading sites…</p>
+	{:else if rows.length === 0}
+		<p class="note">
+			Connect a NebulaKit site, a Cloudflare key or Google Analytics, and every site shows up here, side by side.
 		</p>
 	{:else}
-		{#each sources as s (s.id)}
-			{@const row = rows[s.id]}
-			<section class="source">
-				<button class="source-head" on:click={() => revealWidget(s.id)} title="Go to this widget">
-					<span class="icon" aria-hidden="true">{META[s.type].icon}</span>
-					<span class="source-name">{s.name}</span>
-					<span class="kind">{META[s.type].name}</span>
-				</button>
+		<p class="summary" aria-live="polite">
+			<b>{info.sites}</b>
+			{info.sites === 1 ? 'site' : 'sites'}
+			{#if info.hot > 0}<span class="sep">·</span><span class="hot-count">▲ {info.hot} busier lately</span>{/if}
+			{#if info.loaded < info.sites}<span class="sep">·</span><span class="progress">loading {info.loaded}/{info.sites}</span>{/if}
+		</p>
 
-				{#if !row || row.status === 'loading'}
-					<div class="grid" style="--cols: 2" aria-busy="true">
-						{#each [0, 1, 2, 3] as i (i)}
-							<div class="stat skeleton"></div>
-						{/each}
-					</div>
-				{:else if row.status === 'setup'}
-					<p class="note">Finish connecting this widget to see its numbers.</p>
-				{:else if problem(row)}
-					<p class="note warn">
-						{row.status === 'reconnect' ? 'Reconnect needed.' : 'Could not load.'}
-						{row.message ?? ''}
-					</p>
-				{:else if row.stats.length === 0}
-					<p class="note">No numbers yet.</p>
-				{:else}
-					<div class="grid" style="--cols: {row.stats.length === 3 ? 3 : Math.min(2, row.stats.length)}">
-						{#each row.stats as st (st.label)}
-							<div class="stat">
-								<span class="val" class:ok={st.tone === 'ok'} class:warn={st.tone === 'warn'} class:crit={st.tone === 'crit'}>{st.value}</span>
-								<span class="lbl">{st.label}</span>
-							</div>
-						{/each}
-					</div>
-				{/if}
-			</section>
+		<div class="controls">
+			<div class="seg" role="group" aria-label="Time window">
+				{#each WINDOWS as w (w.days)}
+					<button type="button" class:on={days === w.days} aria-pressed={days === w.days} title="Traffic over {w.long}" on:click={() => setDays(w.days)}>{w.label}</button>
+				{/each}
+			</div>
+			<div class="seg" role="group" aria-label="Sort sites">
+				{#each SORTS as s (s.id)}
+					<button type="button" class:on={sort === s.id} aria-pressed={sort === s.id} title={s.hint} on:click={() => setSort(s.id)}>{s.label}</button>
+				{/each}
+			</div>
+		</div>
+		{#if rows.length > SHOW_SEARCH_AT}
+			<input class="search" type="search" placeholder="Find a site" aria-label="Find a site" bind:value={query} />
+		{/if}
+
+		<ul class="list">
+			{#each ranked as row (row.key)}
+				{@const spark = row.traffic ? sparkPath(row.traffic.values, SPARK_W, SPARK_H) : null}
+				{@const color = row.traffic ? colorFor(row.traffic) : ''}
+				{@const clickable = !!(row.widgetId || row.url)}
+				<li>
+					<button
+						type="button"
+						class="row {row.trend.state}"
+						class:inert={!clickable}
+						disabled={!clickable}
+						aria-label={describe(row)}
+						title={actionHint(row)}
+						on:click={() => open(row)}
+					>
+						<span class="bar" style="width: {Math.round(barShare(row, maxes) * 100)}%"></span>
+						<span class="name">
+							<span class="text">{row.name}</span>
+							<span class="srcs" aria-hidden="true">
+								{#each row.parts as p (p.id)}<span title={SOURCE_NAME[p.kind]}>{ICON[p.kind]}</span>{/each}
+							</span>
+						</span>
+						<span class="trend" aria-hidden="true">
+							{#if spark}
+								<svg viewBox="0 0 {SPARK_W} {SPARK_H}" preserveAspectRatio="none">
+									<path d={spark.area} style="fill: {color}" fill-opacity="0.16" />
+									<path d={spark.line} class="line" style="stroke: {color}" />
+								</svg>
+							{/if}
+						</span>
+						<span class="total" aria-hidden="true">
+							{#if row.traffic}
+								<b>{compactNumber(row.trend.total)}</b><span class="unit">{MEASURE_LABEL[row.traffic.measure]}</span>
+							{:else if row.loading}
+								<span class="shimmer"></span>
+							{:else}
+								<span class="unit" title={row.error ?? ''}>{row.error ? '⚠ error' : 'no data'}</span>
+							{/if}
+						</span>
+						<span class="chg" aria-hidden="true">{row.traffic ? formatChange(row.trend) : ''}</span>
+					</button>
+				</li>
+			{:else}
+				<li class="note">No site matches “{query}”.</li>
+			{/each}
+		</ul>
+
+		<p class="legend">
+			Showing {windowInfo.long}. <span class="hot-key">▲</span> = busier lately: the {windowInfo.recent} against the rest. {SORTS.find((s) => s.id === sort)?.hint}.
+		</p>
+		{#each noticeList as [kind, message] (kind)}
+			<p class="note warn">{ICON[kind]} {message}</p>
 		{/each}
 	{/if}
 </div>
 
 <style>
-	.summary {
+	.board {
+		container-type: inline-size;
 		display: flex;
 		flex-direction: column;
-		gap: 0.9rem;
-	}
-	.source {
-		display: flex;
-		flex-direction: column;
-		gap: 0.4rem;
-	}
-	.source-head {
-		display: flex;
-		align-items: baseline;
-		gap: 0.4rem;
-		background: none;
-		border: none;
-		padding: 0;
-		font: inherit;
-		color: var(--text-primary);
-		cursor: pointer;
-		text-align: left;
+		gap: 0.5rem;
 		min-width: 0;
 	}
-	.source-head:hover .source-name {
-		color: var(--primary-color);
+	.summary {
+		margin: 0;
+		font-size: 0.85rem;
+		color: var(--text-secondary);
 	}
-	.source-head:focus-visible {
+	.summary b {
+		color: var(--text-primary);
+		font-size: 1rem;
+	}
+	.sep {
+		margin: 0 0.35rem;
+	}
+	.hot-count {
+		color: var(--primary-color);
+		font-weight: 700;
+	}
+	.progress {
+		font-variant-numeric: tabular-nums;
+	}
+
+	.controls {
+		display: flex;
+		flex-wrap: wrap;
+		gap: 0.4rem;
+		justify-content: space-between;
+	}
+	.seg {
+		display: inline-flex;
+		background: var(--surface-variant);
+		border-radius: var(--radius-control);
+		padding: 2px;
+	}
+	.seg button {
+		background: none;
+		border: none;
+		color: var(--text-secondary);
+		font: inherit;
+		font-size: 0.72rem;
+		font-weight: 600;
+		padding: 0.25rem 0.6rem;
+		border-radius: calc(var(--radius-control) - 2px);
+		cursor: pointer;
+	}
+	.seg button:hover {
+		color: var(--text-primary);
+	}
+	.seg button.on {
+		background: var(--surface);
+		color: var(--text-primary);
+		box-shadow: 0 1px 2px color-mix(in oklab, var(--text-primary) 18%, transparent);
+	}
+	.seg button:focus-visible,
+	.search:focus-visible,
+	.row:focus-visible {
 		outline: 2px solid var(--primary-color);
-		outline-offset: 2px;
+		outline-offset: 1px;
+	}
+	.search {
+		width: 100%;
+		box-sizing: border-box;
+		padding: 0.35rem 0.6rem;
+		font: inherit;
+		font-size: 0.78rem;
+		color: var(--text-primary);
+		background: var(--surface-variant);
+		border: 1px solid transparent;
 		border-radius: var(--radius-control);
 	}
-	.source-name {
-		font-weight: 700;
-		font-size: 0.85rem;
+
+	.list {
+		list-style: none;
+		margin: 0;
+		padding: 0;
+		max-height: 26rem;
+		overflow-y: auto;
+		overscroll-behavior: contain;
+		display: flex;
+		flex-direction: column;
+	}
+	.row {
+		position: relative;
+		display: grid;
+		grid-template-columns: minmax(0, 1fr) 3.4rem 3.9rem 3.1rem;
+		align-items: center;
+		gap: 0.4rem;
+		width: 100%;
+		box-sizing: border-box;
+		padding: 0.2rem 0.4rem;
+		background: none;
+		border: none;
+		border-left: 3px solid transparent;
+		border-radius: var(--radius-control);
+		font: inherit;
+		color: var(--text-primary);
+		text-align: left;
+		cursor: pointer;
+		overflow: hidden;
+	}
+	.row:hover:not(:disabled) {
+		background: var(--surface-variant);
+	}
+	.row.inert {
+		cursor: default;
+	}
+	.row:disabled {
+		color: var(--text-primary);
+	}
+	.row.hot,
+	.row.new {
+		border-left-color: var(--primary-color);
+	}
+	/* A bar behind the row, sized against sites that count the same thing: long = a lot of traffic. */
+	.bar {
+		position: absolute;
+		inset: 0 auto 0 0;
+		background: color-mix(in oklab, var(--primary-color) 11%, transparent);
+		pointer-events: none;
+		transition: width 0.3s ease;
+	}
+	.name,
+	.trend,
+	.total,
+	.chg {
+		position: relative;
+	}
+	.name {
+		display: flex;
+		align-items: center;
+		gap: 0.35rem;
+		min-width: 0;
+		font-size: 0.8rem;
+		font-weight: 600;
+	}
+	.text {
 		overflow: hidden;
 		text-overflow: ellipsis;
 		white-space: nowrap;
-		min-width: 0;
 	}
-	.kind {
-		margin-left: auto;
+	.srcs {
 		flex: none;
-		font-size: 0.6rem;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
+		font-size: 0.55rem;
+		opacity: 0.65;
+		display: inline-flex;
+	}
+	.trend {
+		height: 1.3rem;
+	}
+	.trend svg {
+		display: block;
+		width: 100%;
+		height: 100%;
+		overflow: visible;
+	}
+	.line {
+		fill: none;
+		stroke-width: 1.6;
+		stroke-linecap: round;
+		stroke-linejoin: round;
+		vector-effect: non-scaling-stroke;
+	}
+	.total {
+		display: flex;
+		align-items: baseline;
+		justify-content: flex-end;
+		gap: 0.25rem;
+		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+	}
+	.total b {
+		font-size: 0.85rem;
+	}
+	.unit {
+		font-size: 0.58rem;
 		color: var(--text-secondary);
 	}
-	.grid {
-		display: grid;
-		grid-template-columns: repeat(var(--cols, 2), minmax(0, 1fr));
-		gap: 0.4rem;
-	}
-	.stat {
-		background: var(--surface-variant);
-		border-radius: var(--radius-control);
-		padding: 0.5rem 0.6rem;
-		display: flex;
-		flex-direction: column;
-		gap: 0.1rem;
-		min-width: 0;
-	}
-	.val {
-		font-size: 1.15rem;
-		font-weight: 800;
-		line-height: 1.1;
+	.chg {
+		justify-self: end;
+		font-size: 0.7rem;
+		font-weight: 700;
 		font-variant-numeric: tabular-nums;
+		white-space: nowrap;
+		padding: 0.05rem 0.35rem;
+		border-radius: 999px;
+		color: var(--text-secondary);
+	}
+	.row.hot .chg,
+	.row.new .chg {
+		color: var(--primary-color);
+		background: color-mix(in oklab, var(--primary-color) 16%, transparent);
+	}
+	.row.up .chg {
 		color: var(--text-primary);
 	}
-	.val.ok {
-		color: var(--success);
-	}
-	.val.warn {
-		color: var(--warning);
-	}
-	.val.crit {
-		color: var(--error);
-	}
-	.lbl {
-		font-size: 0.6rem;
-		text-transform: uppercase;
-		letter-spacing: 0.05em;
-		color: var(--text-secondary);
-	}
-	.skeleton {
-		height: 2.9rem;
+	.shimmer {
+		width: 2.2rem;
+		height: 0.7rem;
+		border-radius: 4px;
+		background: var(--surface-variant);
 		animation: pulse 1.2s ease-in-out infinite;
 	}
 	@keyframes pulse {
 		50% {
-			opacity: 0.5;
+			opacity: 0.45;
 		}
 	}
-	.note,
-	.empty {
+
+	.legend,
+	.note {
 		margin: 0;
-		font-size: 0.8rem;
+		font-size: 0.68rem;
+		line-height: 1.35;
 		color: var(--text-secondary);
+	}
+	.note {
+		font-size: 0.8rem;
 	}
 	.note.warn {
 		color: var(--warning);
 	}
+	.hot-key {
+		color: var(--primary-color);
+		font-weight: 700;
+	}
+
+	/* Narrow widget: drop the little graph before squeezing the names. */
+	@container (max-width: 22rem) {
+		.row {
+			grid-template-columns: minmax(0, 1fr) 3.9rem 3rem;
+		}
+		.trend {
+			display: none;
+		}
+	}
 	@media (prefers-reduced-motion: reduce) {
-		.skeleton {
+		.bar {
+			transition: none;
+		}
+		.shimmer {
 			animation: none;
 		}
 	}

@@ -131,14 +131,25 @@ rather than silently emptying the list.
     4. Free zones cap `httpRequestsAdaptiveGroups` at a **1-day** range; `fetchZoneBreakdown` retries with a 24h window and returns `windowDays` so the client can say so.
   - Verify query changes against the live schema before shipping — the datasets are introspectable (`{ __schema { types { name } } }`, `AccountKvStorageAdaptiveGroupsDimensions`, …).
 
-### Stats Summary widget
-`StatsSummaryWidget.svelte` has no settings or connection of its own. It reads the widget list, and for every
-Analytics, Cloudflare and NebulaKit widget on the page it calls the same API route with that widget's own
-connection and window (`days`), then shows up to four stats per source. The number picking and formatting is
-pure code in `utils/statsDigest.ts` (tested); the component only fetches. Each source refetches only when its
-own request changes, plus every 5 min while the tab is visible, and a late answer for a changed or removed
-source is dropped. A source widget that is not fully connected shows a note; a header click scrolls to it.
-It adds no server code, so the routes' 5-min caches mean it costs little extra upstream.
+### Stats Summary widget (the Sites board)
+`StatsSummaryWidget.svelte` is one ranked list of **every site** the dashboard can see, one row per site, with a
+trend graph, the traffic total, and a "busier lately" chip. It has no connection of its own: it reads the
+NebulaKit site pool, every key in the Cloudflare pool (accounts → zones → zone analytics) and the Google
+Analytics connection (properties → report), so 100 sites show without a widget each. Only the window (24h/7d/30d)
+and sort (Traffic / Trending / A–Z) are saved, in `config.statsSummary`.
+- **Merging** (`utils/siteBoard.ts`, `mergeSites`): the same site seen by several sources becomes one row. Parts
+  meet on a domain: a NebulaKit host inside a Cloudflare zone (`preview.example.com` in `example.com`) joins that
+  zone; a GA property joins when its *name* contains the domain (the API gives no domain). Two sites inside one
+  zone stay separate rows. Wrong merges are worse than none, so anything unsure stays its own row.
+- **One number per row, never summed across sources**: people-counts beat sessions beat raw requests (bots
+  included), `views` > `sessions` > `requests`. Bars are sized only against rows that count the same thing.
+- **Trend** (`trendOf`): the last quarter of the window against the rest, as *rates*. `hot` is at least +50%, `new`
+  is traffic where there was ~none, and under 10 recent events it reads as flat so tiny sites don't swing. The
+  24h window is hourly for NebulaKit only (Cloudflare/GA are daily, so they show a total and no trend there).
+- **Fetching**: rows appear as each source lists its sites, numbers fill in through a 5-wide queue; a newer
+  refresh (window change, connection change, 5 min while visible) cancels the old one by generation number. The
+  routes' 5-min caches keep repeat cost low. A source that needs reconnecting shows one note and its sites are left out.
+- The arithmetic is pure and property-tested; the component only fetches and draws.
 
 ### Spacetime Clock widget
 `SpacetimeClockWidget.svelte` draws the two rings of <https://clock.starspace.group> for the widget's own

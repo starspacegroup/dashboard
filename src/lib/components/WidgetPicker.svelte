@@ -100,7 +100,7 @@
 		{
 			type: 'stats-summary',
 			title: 'Stats Summary',
-			description: 'Key numbers from your Analytics, Cloudflare and NebulaKit widgets in one place',
+			description: 'Every site from NebulaKit, Cloudflare and Analytics in one ranked list, with what is busy right now',
 			icon: '🧮'
 		},
 		{
