@@ -624,6 +624,12 @@
 		margin-bottom: 1rem;
 	}
 
+	/* Collapsed, the header is the whole card: round every corner so a tinted
+	   (alert) header doesn't show square bottom corners inside the rounded frame. */
+	.widget.collapsed .widget-header {
+		border-radius: 0.875rem;
+	}
+
 	/* Active weather alert: the frame carries the severity colour so it reads
 	   from across the room and survives collapsing. */
 	.widget.has-alert {
