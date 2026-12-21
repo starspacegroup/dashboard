@@ -400,6 +400,11 @@ export function devAnalyticsResponse(action: string | null, url: URL): unknown |
 		};
 	}
 
+	if (action === 'domains') {
+		const id = url.searchParams.get('propertyId');
+		return { domains: id === '000000001' ? ['docs.example.com'] : id === '000000002' ? ['staging.example.net'] : [] };
+	}
+
 	if (action === 'report') {
 		const requested = (url.searchParams.get('metrics') || 'sessions,totalUsers')
 			.split(',')

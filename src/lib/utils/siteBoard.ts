@@ -33,6 +33,72 @@ export interface TrafficSeries {
 	measure: Measure;
 	/** Oldest first. Hourly for a 24h NebulaKit window, daily otherwise. */
 	values: number[];
+	/** Daily series only: the UTC day (YYYY-MM-DD) of each value. */
+	dates?: string[];
+	/** Daily series only: the first day the fetch covered. Days before the first date with no row had no traffic. */
+	from?: string;
+}
+
+/** `20261220`, `2026-12-20` or an ISO timestamp → `2026-12-20`; anything else null. */
+export function isoDay(x: unknown): string | null {
+	const s = String(x ?? '');
+	const m = s.match(/^(\d{4})-?(\d{2})-?(\d{2})/);
+	if (!m) return null;
+	const d = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+	return d.getUTCFullYear() === +m[1] && d.getUTCMonth() === +m[2] - 1 && d.getUTCDate() === +m[3] ? `${m[1]}-${m[2]}-${m[3]}` : null;
+}
+
+/** `day` moved by `n` days (UTC). */
+export function shiftDay(day: string, n: number): string {
+	const [y, m, d] = day.split('-').map(Number);
+	return new Date(Date.UTC(y, m - 1, d + n)).toISOString().slice(0, 10);
+}
+
+function datedValues(rows: Record<string, unknown>[], dateKey: string, valueKey: string): Pick<TrafficSeries, 'values' | 'dates'> {
+	const points = rows
+		.map((r) => ({ d: isoDay(r[dateKey]), v: Math.max(0, finite(Number(r[valueKey]))) }))
+		.filter((p): p is { d: string; v: number } => p.d !== null)
+		.sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : 0));
+	return points.length === rows.length
+		? { values: points.map((p) => p.v), dates: points.map((p) => p.d) }
+		: { values: clean(rows.map((r) => r[valueKey])) };
+}
+
+/** Days a fetch must cover: the cache's age plus a few days, because a source can revise its latest days. */
+export const TAIL_DAYS = 3;
+
+/**
+ * How many days to fetch when `old` already holds the rest, or null for a full fetch.
+ * Only a daily series that reaches back to the window's start can be topped up.
+ */
+export function tailDays(old: TrafficSeries | null | undefined, days: number, today: string, ageDays: number, minTail = TAIL_DAYS): number | null {
+	if (!old?.dates || !old.from || days <= 1) return null;
+	if (old.from > shiftDay(today, -(days - 1))) return null;
+	const n = Math.max(minTail, Math.ceil(Math.max(0, ageDays)) + minTail);
+	return n >= days ? null : n;
+}
+
+/** Old days that the fresh fetch did not cover, plus the fresh days, trimmed to the window. */
+export function spliceSeries(old: TrafficSeries | null | undefined, fresh: TrafficSeries | null, days: number, today: string, freshDays: number): TrafficSeries | null {
+	if (!fresh) return null;
+	if (!old?.dates || !old.from || !fresh.dates || old.measure !== fresh.measure) return fresh;
+	const freshFrom = shiftDay(today, -(freshDays - 1));
+	const winFrom = shiftDay(today, -(days - 1));
+	const values: number[] = [];
+	const dates: string[] = [];
+	old.dates.forEach((d, i) => {
+		if (d >= winFrom && d < freshFrom) {
+			dates.push(d);
+			values.push(old.values[i]);
+		}
+	});
+	fresh.dates.forEach((d, i) => {
+		if (d >= winFrom && d >= freshFrom) {
+			dates.push(d);
+			values.push(fresh.values[i]);
+		}
+	});
+	return { measure: fresh.measure, values, dates, from: old.from <= winFrom ? winFrom : old.from };
 }
 
 function clean(values: unknown[]): number[] {
@@ -46,18 +112,20 @@ export function nebulakitTraffic(
 	const t = summary?.traffic;
 	if (!t) return null;
 	const rows = (days === 1 ? t.hourly : t.daily) ?? [];
-	return rows.length ? { measure: 'views', values: clean(rows.map((r) => r.views)) } : null;
+	if (!rows.length) return null;
+	if (days === 1) return { measure: 'views', values: clean(rows.map((r) => r.views)) };
+	return { measure: 'views', ...datedValues(rows as unknown as Record<string, unknown>[], 'day', 'views') };
 }
 
 export function cloudflareTraffic(
-	analytics: { series?: { requests?: number }[] } | null | undefined
+	analytics: { series?: { requests?: number; date?: string }[] } | null | undefined
 ): TrafficSeries | null {
 	const s = analytics?.series;
-	return s?.length ? { measure: 'requests', values: clean(s.map((p) => p.requests)) } : null;
+	return s?.length ? { measure: 'requests', ...datedValues(s as Record<string, unknown>[], 'date', 'requests') } : null;
 }
 
 export function analyticsTraffic(rows: Record<string, string | number>[] | null | undefined): TrafficSeries | null {
-	return rows?.length ? { measure: 'sessions', values: clean(rows.map((r) => r.sessions)) } : null;
+	return rows?.length ? { measure: 'sessions', ...datedValues(rows, 'date', 'sessions') } : null;
 }
 
 /** Highest first: people-only counts beat sessions, which beat every request (bots included). */
@@ -133,6 +201,8 @@ export interface SitePart {
 	/** Where to send the user when there is no widget. */
 	url?: string;
 	traffic: TrafficSeries | null;
+	/** True once `host` came from the source itself (a GA data stream), not from a guess at the name. */
+	domainKnown?: boolean;
 	state: 'loading' | 'ok' | 'error';
 	error?: string;
 }
@@ -171,6 +241,21 @@ export function hostOf(input: string | null | undefined): string | null {
 export function hostInName(name: string | null | undefined): string | null {
 	const m = (name ?? '').toLowerCase().match(/[a-z0-9-]+(?:\.[a-z0-9-]+)*\.[a-z]{2,}/);
 	return m ? hostOf(m[0]) : null;
+}
+
+/**
+ * The hosts of a GA4 property's web data streams (`webStreamData.defaultUri`),
+ * normalised, without duplicates. App streams and bad values are skipped.
+ */
+export function streamHosts(streams: unknown): string[] {
+	if (!Array.isArray(streams)) return [];
+	const out: string[] = [];
+	for (const st of streams) {
+		const uri = (st as { webStreamData?: { defaultUri?: unknown } } | null)?.webStreamData?.defaultUri;
+		const h = typeof uri === 'string' ? hostOf(uri) : null;
+		if (h && !out.includes(h)) out.push(h);
+	}
+	return out;
 }
 
 /**

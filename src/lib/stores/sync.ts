@@ -211,7 +211,7 @@ function clearLocalState() {
 	const stale: string[] = [];
 	for (let i = 0; i < localStorage.length; i++) {
 		const key = localStorage.key(i);
-		if (key && key.startsWith('dashboard-weather-data')) stale.push(key);
+		if (key && (key.startsWith('dashboard-weather-data') || key === 'dashboard-stats-board')) stale.push(key);
 	}
 	stale.forEach((k) => localStorage.removeItem(k));
 

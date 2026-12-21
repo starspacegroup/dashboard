@@ -1,6 +1,7 @@
 import { json } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import type { RequestHandler } from './$types';
+import { streamHosts } from '$lib/utils/siteBoard';
 
 // Server-side cache for analytics data
 interface CacheEntry {
@@ -133,6 +134,8 @@ export const POST: RequestHandler = async ({ url, request, locals }) => {
 
     if (action === 'properties') {
       return await handleProperties(accessToken, cacheScope);
+    } else if (action === 'domains') {
+      return await handleDomains(url, accessToken, cacheScope);
     } else if (action === 'report') {
       return await handleReport(url, skipCache, accessToken, cacheScope);
     } else if (action === 'realtime') {
@@ -140,7 +143,7 @@ export const POST: RequestHandler = async ({ url, request, locals }) => {
     } else if (action === 'realtime-history') {
       return await handleRealtimeHistory(url, accessToken, cacheScope);
     } else {
-      return json({ error: 'Invalid action. Use: properties, report, realtime, realtime-history' }, { status: 400 });
+      return json({ error: 'Invalid action. Use: properties, domains, report, realtime, realtime-history' }, { status: 400 });
     }
   } catch (error) {
     console.error('Analytics API error:', error);
@@ -216,6 +219,30 @@ async function handleProperties(accessToken: string, cacheScope: string) {
   }
 
   const result = { properties };
+  setCache(cacheKey, result);
+  return json(result);
+}
+
+/** The site domains a property measures, read from its web data streams. */
+async function handleDomains(url: URL, accessToken: string, cacheScope: string) {
+  const propertyId = url.searchParams.get('propertyId') || '';
+  if (!/^\d+$/.test(propertyId)) {
+    return json({ error: 'Missing or invalid propertyId parameter' }, { status: 400 });
+  }
+  const cacheKey = `domains:${cacheScope}:${propertyId}`;
+  const cached = getCached(cacheKey);
+  if (cached) return json(cached);
+
+  const res = await fetchWithTimeout(
+    `https://analyticsadmin.googleapis.com/v1beta/properties/${propertyId}/dataStreams?pageSize=50`,
+    { headers: { Authorization: `Bearer ${accessToken}` } }
+  );
+  if (!res.ok) {
+    // Best effort: the widget falls back to matching the property's name.
+    return json({ error: `Failed to list data streams (HTTP ${res.status})` }, { status: 502 });
+  }
+  const data = (await res.json()) as { dataStreams?: unknown };
+  const result = { domains: streamHosts(data.dataStreams) };
   setCache(cacheKey, result);
   return json(result);
 }

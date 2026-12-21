@@ -3,6 +3,7 @@
 	import { browser } from '$app/environment';
 	import type { Widget } from '$lib/types/widget';
 	import { widgets } from '$lib/stores/widgets';
+	import { BOARD_CACHE_KEY, isFresh, readEntry, writeEntry, type BoardEntry } from '$lib/utils/boardCache';
 	import { analyticsConnection } from '$lib/stores/analyticsConnection';
 	import { cloudflareCredentials } from '$lib/stores/cloudflareCredentials';
 	import { nebulakitSites, resolveSite } from '$lib/stores/nebulakitSites';
@@ -16,6 +17,9 @@
 		compactNumber,
 		formatChange,
 		hostInName,
+		shiftDay,
+		spliceSeries,
+		tailDays,
 		hostOf,
 		maxByMeasure,
 		mergeSites,
@@ -117,9 +121,43 @@
 		if (gen !== generation || !parts[id]) return;
 		parts = { ...parts, [id]: { ...parts[id], ...patch } };
 	}
+	// Ids a source listed in this refresh; the cached ones that were not listed are gone.
+	let listed = new Set<string>();
 	function addParts(gen: number, list: SitePart[]) {
 		if (gen !== generation) return;
-		parts = { ...parts, ...Object.fromEntries(list.map((p) => [p.id, p])) };
+		const next = { ...parts };
+		for (const p of list) {
+			const old = next[p.id];
+			listed.add(p.id);
+			// Keep what the cache already knows while the fresh numbers come in.
+			next[p.id] = old
+				? {
+						...p,
+						traffic: old.traffic,
+						state: old.traffic ? 'ok' : 'loading',
+						host: old.domainKnown ? old.host : p.host,
+						domainKnown: old.domainKnown
+					}
+				: p;
+		}
+		parts = next;
+	}
+
+	// ─── Local copy: paint from it at once, fetch only what it lacks ───
+	let cachedById: Record<string, SitePart> = {};
+	let cacheAgeDays = 0;
+	const today = () => new Date().toISOString().slice(0, 10);
+
+	/** Days to fetch for a site: just the recent ones when the cache holds the rest. */
+	function plan(id: string, allowed?: number[]): number {
+		let n = tailDays(cachedById[id]?.traffic, days, today(), cacheAgeDays);
+		if (n !== null && allowed) n = allowed.find((v) => v >= n!) ?? null;
+		return n !== null && n < days ? n : days;
+	}
+	function settle(id: string, fresh: TrafficSeries | null, used: number): TrafficSeries | null {
+		if (!fresh) return null;
+		const stamped = fresh.dates ? { ...fresh, from: shiftDay(today(), -(used - 1)) } : fresh;
+		return used < days ? spliceSeries(cachedById[id]?.traffic, stamped, days, today(), used) : stamped;
 	}
 	function notice(gen: number, kind: SourceKind, message: string) {
 		if (gen === generation) notices = { ...notices, [kind]: message };
@@ -161,11 +199,12 @@
 			}))
 		);
 		return sites.map((s) => async () => {
-			const r = await post(`/api/nebulakit?${new URLSearchParams({ action: 'summary', days: String(days) })}`, {
+			const used = plan(`nk:${s.id}`, [7, 30, 90]);
+			const r = await post(`/api/nebulakit?${new URLSearchParams({ action: 'summary', days: String(used) })}`, {
 				url: s.url,
 				token: s.token
 			});
-			if (r.ok) setPart(gen, `nk:${s.id}`, { traffic: nebulakitTraffic(r.data, days), state: 'ok', error: undefined });
+			if (r.ok) setPart(gen, `nk:${s.id}`, { traffic: settle(`nk:${s.id}`, nebulakitTraffic(r.data, used), used), state: 'ok', error: undefined });
 			else {
 				const f = failure(r);
 				setPart(gen, `nk:${s.id}`, { state: 'error', error: f.reconnect ? 'Reconnect needed' : f.text });
@@ -205,11 +244,12 @@
 						);
 						for (const zone of zones) {
 							tasks.push(async () => {
+								const used = plan(`cf:${zone.id}`);
 								const r = await post(
-									`/api/cloudflare?${new URLSearchParams({ action: 'zone-analytics', zoneId: zone.id, days: String(days) })}`,
+									`/api/cloudflare?${new URLSearchParams({ action: 'zone-analytics', zoneId: zone.id, days: String(used) })}`,
 									{ apiToken: token }
 								);
-								if (r.ok) setPart(gen, `cf:${zone.id}`, { traffic: cloudflareTraffic(r.data), state: 'ok', error: undefined });
+								if (r.ok) setPart(gen, `cf:${zone.id}`, { traffic: settle(`cf:${zone.id}`, cloudflareTraffic(r.data), used), state: 'ok', error: undefined });
 								else setPart(gen, `cf:${zone.id}`, { state: 'error', error: failure(r).text });
 							});
 						}
@@ -220,6 +260,13 @@
 			})
 		);
 		return tasks;
+	}
+
+	/** Of a property's domains, prefer one that sits in a known Cloudflare zone. */
+	function pickHost(hosts: string[]): string | null {
+		const zones = Object.values(parts).filter((x) => x.kind === 'cloudflare' && x.host).map((x) => x.host!);
+		const inZone = hosts.find((h) => zones.some((z) => h === z || h.endsWith('.' + z)));
+		return inZone ?? hosts[0] ?? null;
 	}
 
 	async function analyticsTasks(gen: number): Promise<Task[]> {
@@ -246,11 +293,21 @@
 				}))
 			);
 			return props.map((p) => async () => {
+				// The property's real domain, so it can join its Cloudflare and NebulaKit rows.
+				if (!cachedById[`ga:${p.propertyId}`]?.domainKnown) {
+					post(`/api/analytics?${new URLSearchParams({ action: 'domains', propertyId: p.propertyId })}`, { refreshToken: token })
+						.then((d) => {
+							const host = pickHost(d.ok ? ((d.data.domains ?? []) as string[]) : []);
+							if (host) setPart(gen, `ga:${p.propertyId}`, { host, domainKnown: true });
+						})
+						.catch(() => {});
+				}
+				const used = plan(`ga:${p.propertyId}`);
 				const rep = await post(
-					`/api/analytics?${new URLSearchParams({ action: 'report', propertyId: p.propertyId, metrics: 'sessions', days: String(days) })}`,
+					`/api/analytics?${new URLSearchParams({ action: 'report', propertyId: p.propertyId, metrics: 'sessions', days: String(used) })}`,
 					{ refreshToken: token }
 				);
-				if (rep.ok) setPart(gen, `ga:${p.propertyId}`, { traffic: analyticsTraffic(rep.data.rows), state: 'ok', error: undefined });
+				if (rep.ok) setPart(gen, `ga:${p.propertyId}`, { traffic: settle(`ga:${p.propertyId}`, analyticsTraffic(rep.data.rows), used), state: 'ok', error: undefined });
 				else setPart(gen, `ga:${p.propertyId}`, { state: 'error', error: failure(rep).text });
 			});
 		} catch {
@@ -259,23 +316,48 @@
 		}
 	}
 
+	function readCache(): BoardEntry | null {
+		try {
+			return readEntry(localStorage.getItem(BOARD_CACHE_KEY), days, Date.now());
+		} catch {
+			return null;
+		}
+	}
+	function saveCache() {
+		try {
+			const entry: BoardEntry = { at: Date.now(), sig: connections, parts: Object.values(parts) };
+			localStorage.setItem(BOARD_CACHE_KEY, writeEntry(localStorage.getItem(BOARD_CACHE_KEY), days, entry));
+		} catch {
+			// Storage full or blocked: the board still works, it just refetches next time.
+		}
+	}
+
 	async function refresh() {
 		const gen = ++generation;
 		notices = {};
-		parts = {};
+		listed = new Set();
+		// Paint the saved numbers first; a recent copy needs no fetch at all.
+		const entry = readCache();
+		cachedById = Object.fromEntries((entry?.parts ?? []).map((p) => [p.id, p]));
+		cacheAgeDays = entry ? (Date.now() - entry.at) / 86_400_000 : 0;
+		parts = { ...cachedById };
+		if (isFresh(entry, connections, Date.now())) return;
 		// Rows appear as soon as each source lists its sites; the numbers fill in after.
 		const nk = nebulakitTasks(gen);
 		const [cf, ga] = await Promise.all([cloudflareTasks(gen), analyticsTasks(gen)]);
 		await runQueue([...nk, ...cf, ...ga], gen);
+		if (gen !== generation) return;
+		parts = Object.fromEntries(Object.entries(parts).filter(([id]) => listed.has(id)));
+		saveCache();
 	}
 
 	// Refresh when the window or the connections change, not on every widget-store tick.
-	$: signature = JSON.stringify([
-		days,
+	$: connections = JSON.stringify([
 		$nebulakitSites.sites.map((s) => [s.id, s.url, s.token, s.label]),
 		$cloudflareCredentials.credentials.map((c) => c.token),
 		$analyticsConnection.refreshToken
 	]);
+	$: signature = `${days}|${connections}`;
 	let lastSignature = '';
 	$: if (browser && mounted && signature !== lastSignature) {
 		lastSignature = signature;

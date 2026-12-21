@@ -1,6 +1,12 @@
 import { describe, it, expect } from 'vitest';
 import * as fc from 'fast-check';
 import {
+	isoDay,
+	shiftDay,
+	spliceSeries,
+	tailDays,
+	streamHosts,
+	type TrafficSeries,
 	analyticsTraffic,
 	barShare,
 	cloudflareTraffic,
@@ -238,6 +244,92 @@ describe('sparkPath', () => {
 				expect(p.last.y).toBeGreaterThanOrEqual(0);
 				expect(p.last.y).toBeLessThanOrEqual(30);
 				expect(p.last.x).toBeLessThanOrEqual(120);
+			})
+		);
+	});
+});
+
+
+describe('daily series top-up', () => {
+	const today = '2026-12-21';
+	const mk = (from: string, n: number): TrafficSeries => {
+		const dates = Array.from({ length: n }, (_, i) => shiftDay(from, i));
+		return { measure: 'sessions', values: dates.map(() => 10), dates, from };
+	};
+
+	it('reads the date formats the sources use', () => {
+		expect(isoDay('20261220')).toBe('2026-12-20');
+		expect(isoDay('2026-12-20T03:00:00Z')).toBe('2026-12-20');
+		expect(isoDay('2026-02-31')).toBeNull();
+		expect(isoDay('soon')).toBeNull();
+	});
+
+	it('asks for only the recent days when the cache reaches back to the window start', () => {
+		expect(tailDays(mk('2026-11-22', 30), 30, today, 0)).toBe(3);
+		expect(tailDays(mk('2026-11-22', 30), 30, today, 1.2)).toBe(5);
+	});
+
+	it('asks for everything when the cache is short, old, or undated', () => {
+		expect(tailDays(mk('2026-12-10', 12), 30, today, 0)).toBeNull();
+		expect(tailDays(mk('2026-11-22', 30), 30, today, 40)).toBeNull();
+		expect(tailDays({ measure: 'views', values: [1, 2] }, 7, today, 0)).toBeNull();
+		expect(tailDays(null, 7, today, 0)).toBeNull();
+		expect(tailDays(mk('2026-12-20', 2), 1, today, 0)).toBeNull();
+	});
+
+	it('replaces the recent days and keeps the settled ones', () => {
+		const old = mk('2026-11-22', 30);
+		const fresh: TrafficSeries = { measure: 'sessions', values: [99, 99, 99], dates: ['2026-12-19', '2026-12-20', '2026-12-21'] };
+		const out = spliceSeries(old, fresh, 30, today, 3)!;
+		expect(out.values).toHaveLength(30);
+		expect(out.values.slice(-3)).toEqual([99, 99, 99]);
+		expect(out.values[0]).toBe(10);
+		expect(out.dates![0]).toBe('2026-11-22');
+	});
+
+	it('a different measure or no old data takes the fresh series as is', () => {
+		const fresh = mk('2026-12-19', 3);
+		expect(spliceSeries(null, fresh, 30, today, 3)).toBe(fresh);
+		expect(spliceSeries({ ...mk('2026-11-22', 30), measure: 'views' }, fresh, 30, today, 3)).toBe(fresh);
+		expect(spliceSeries(mk('2026-11-22', 30), null, 30, today, 3)).toBeNull();
+	});
+
+	it('property: the result is sorted, inside the window, with no repeated day', () => {
+		fc.assert(
+			fc.property(fc.integer({ min: 2, max: 60 }), fc.integer({ min: 1, max: 10 }), fc.integer({ min: 0, max: 5 }), (days, tail, gap) => {
+				const old = mk(shiftDay(today, -(days - 1) - gap), days + gap);
+				const used = Math.min(tail, days);
+				const fresh = mk(shiftDay(today, -(used - 1)), used);
+				const out = spliceSeries(old, fresh, days, today, used)!;
+				const d = out.dates!;
+				expect(d.length).toBe(out.values.length);
+				expect(new Set(d).size).toBe(d.length);
+				expect(d.every((x, i) => i === 0 || d[i - 1] < x)).toBe(true);
+				expect(d.every((x) => x >= shiftDay(today, -(days - 1)) && x <= today)).toBe(true);
+			})
+		);
+	});
+});
+
+describe('streamHosts', () => {
+	it('reads web streams and skips app streams and junk', () => {
+		const streams = [
+			{ webStreamData: { defaultUri: 'https://www.example.com' } },
+			{ androidAppStreamData: { packageName: 'x' } },
+			{ webStreamData: { defaultUri: 'example.com' } },
+			{ webStreamData: { defaultUri: 'https://shop.example.com/' } },
+			{ webStreamData: { defaultUri: 42 } },
+			null
+		];
+		expect(streamHosts(streams)).toEqual(['example.com', 'shop.example.com']);
+		expect(streamHosts(undefined)).toEqual([]);
+	});
+	it('property: never throws and gives clean hosts', () => {
+		fc.assert(
+			fc.property(fc.jsonValue(), (v) => {
+				const out = streamHosts(v);
+				expect(new Set(out).size).toBe(out.length);
+				expect(out.every((h) => /^[a-z0-9-]+(\.[a-z0-9-]+)+$/.test(h))).toBe(true);
 			})
 		);
 	});

@@ -139,7 +139,7 @@ Analytics connection (properties → report), so 100 sites show without a widget
 and sort (Traffic / Trending / A–Z) are saved, in `config.statsSummary`.
 - **Merging** (`utils/siteBoard.ts`, `mergeSites`): the same site seen by several sources becomes one row. Parts
   meet on a domain: a NebulaKit host inside a Cloudflare zone (`preview.example.com` in `example.com`) joins that
-  zone; a GA property joins when its *name* contains the domain (the API gives no domain). Two sites inside one
+  zone; a GA property joins by its real domain, read from its web data streams (`/api/analytics?action=domains`, `defaultUri`; best effort, 10-min cache), falling back to a domain found in its *name*. Two sites inside one
   zone stay separate rows. Wrong merges are worse than none, so anything unsure stays its own row.
 - **One number per row, never summed across sources**: people-counts beat sessions beat raw requests (bots
   included), `views` > `sessions` > `requests`. Bars are sized only against rows that count the same thing.
@@ -149,6 +149,11 @@ and sort (Traffic / Trending / A–Z) are saved, in `config.statsSummary`.
 - **Fetching**: rows appear as each source lists its sites, numbers fill in through a 5-wide queue; a newer
   refresh (window change, connection change, 5 min while visible) cancels the old one by generation number. The
   routes' 5-min caches keep repeat cost low. A source that needs reconnecting shows one note and its sites are left out.
+- **Local copy** (`utils/boardCache.ts`, localStorage `dashboard-stats-board`, per window, not synced, cleared on account switch):
+  names, domains and traffic series only, never a token. The board paints from it at once; a copy under 3 minutes old
+  (and from the same connections) skips the fetch. Otherwise daily series are topped up, not refetched: settled days are
+  kept and only the last 3 days (plus the copy's age) are requested, because GA and Cloudflare can revise their latest
+  days. Needs dated series (`dates`/`from`; `tailDays`, `spliceSeries`); NebulaKit's 24h hourly series is always full.
 - The arithmetic is pure and property-tested; the component only fetches and draws.
 
 ### Spacetime Clock widget
