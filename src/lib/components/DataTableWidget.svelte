@@ -4,31 +4,16 @@
 	import { page } from '$app/stores';
 	import { moonPhase as moonPhaseStore } from '$lib/stores/moonPhase';
 	import { clockSecond } from '$lib/stores/clock';
+	import { formatUtcOffset, newestWeather } from '$lib/utils/dataTable';
 
 	// Weather caches are per widget instance: `dashboard-weather-data-<id>`.
 	// This widget has no UI for choosing which weather widget it mirrors, so it
-	// reads whichever cache was written most recently. It used to read the bare
-	// `dashboard-weather-data` key, which nothing has written since the caches
-	// were split per widget — so every reading below fell back to its hardcoded
-	// default (72°F, 0 hourly points, an epoch timestamp).
-	const WEATHER_CACHE_PREFIX = 'dashboard-weather-data';
-
-	/** The freshest cached weather payload from any weather widget, if any. */
+	// reads whichever cache was written most recently. With no cache it says so:
+	// it never shows stand-in readings.
 	function readWeatherCache(): WeatherData | null {
 		if (!browser) return null;
-		let newest: WeatherData | null = null;
-		for (let i = 0; i < localStorage.length; i++) {
-			const key = localStorage.key(i);
-			if (!key || !key.startsWith(WEATHER_CACHE_PREFIX)) continue;
-			try {
-				const parsed = JSON.parse(localStorage.getItem(key) ?? '') as WeatherData;
-				if (typeof parsed?.temperature !== 'number') continue;
-				if (!newest || (parsed.timestamp ?? 0) > (newest.timestamp ?? 0)) newest = parsed;
-			} catch {
-				// unparseable entry — skip it
-			}
-		}
-		return newest;
+		const keys = Array.from({ length: localStorage.length }, (_, i) => localStorage.key(i) ?? '');
+		return newestWeather<WeatherData>(keys.map((k) => [k, localStorage.getItem(k)]));
 	}
 
 	interface WeatherData {
@@ -62,21 +47,19 @@
 
 	let currentTime = '';
 	let currentDate = '';
-	let temperature = 72;
-	let humidity = 65;
-	let dewPoint = 50;
-	let location = 'Lewiston, ME';
+	let hasWeather = false;
+	let temperature = 0;
+	let humidity = 0;
+	let dewPoint = 0;
+	let location = '';
 	let hourlyData: HourlyData[] = [];
 	let sunrise = 0;
 	let sunset = 0;
 	let moonrise = 0;
 	let moonset = 0;
-	let moonScale = 1;
 	let timezone = '';
-	let timezoneOffset = 0;
+	let timezoneOffset: number | undefined;
 	let currentTimestamp = Date.now();
-	let sunPosition = { x: -100, y: -100 };
-	let moonPosition = { x: -100, y: -100 };
 	let latitude: number | null = null;
 	let longitude: number | null = null;
 	let lastUpdate = 0;
@@ -101,7 +84,14 @@
 			// at mount for as long as the tab stays open.
 			function loadWeather() {
 				const data = readWeatherCache();
-				if (!data) return;
+				hasWeather = !!data;
+				if (!data) {
+					hourlyData = [];
+					timezone = '';
+					timezoneOffset = undefined;
+					sunrise = sunset = moonrise = moonset = 0;
+					return;
+				}
 				temperature = data.temperature;
 				humidity = data.humidity;
 				dewPoint = data.dewPoint;
@@ -113,7 +103,7 @@
 				moonrise = data.moonrise || 0;
 				moonset = data.moonset || 0;
 				timezone = data.timezone || '';
-				timezoneOffset = data.timezoneOffset || 0;
+				timezoneOffset = data.timezoneOffset;
 			}
 			loadWeather();
 			const weatherPoll = setInterval(loadWeather, 30_000);
@@ -195,7 +185,7 @@
 				</tr>
 				<tr>
 					<td>UTC Offset</td>
-					<td>{timezoneOffset ? `${timezoneOffset > 0 ? '+' : ''}${Math.round(timezoneOffset / 3600)} hours` : 'N/A'}</td>
+					<td>{timezoneOffset === undefined ? 'N/A' : formatUtcOffset(timezoneOffset)}</td>
 				</tr>
 				{#if timeTestMode}
 				<tr>
@@ -204,6 +194,11 @@
 				</tr>
 				{/if}
 				
+				{#if !hasWeather}
+				<tr>
+					<td colspan="2" class="no-weather">Add a Weather widget to see location and weather readings here.</td>
+				</tr>
+				{:else}
 				<!-- Location Data -->
 				<tr class="section-header">
 					<td colspan="2">Location Information</td>
@@ -266,6 +261,8 @@
 				</tr>
 				{/if}
 				
+				{/if}
+
 				<!-- Celestial Data -->
 				<tr class="section-header">
 					<td colspan="2">Celestial Information</td>
@@ -298,27 +295,17 @@
 					<td>Moon Phase</td>
 					<td>{$moonPhaseStore.phaseName} - {$moonPhaseStore.illuminationPercent}% illuminated</td>
 				</tr>
-				<tr>
-					<td>Moon Scale</td>
-					<td>{moonScale.toFixed(2)}x</td>
-				</tr>
-				<tr>
-					<td>Sun Position</td>
-					<td>X: {sunPosition.x.toFixed(1)}px, Y: {sunPosition.y.toFixed(1)}px</td>
-				</tr>
-				<tr>
-					<td>Moon Position</td>
-					<td>X: {moonPosition.x.toFixed(1)}px, Y: {moonPosition.y.toFixed(1)}px</td>
-				</tr>
-				
+
 				<!-- System Data -->
 				<tr class="section-header">
 					<td colspan="2">System Information</td>
 				</tr>
+				{#if hasWeather && lastUpdate}
 				<tr>
 					<td>Last Update</td>
 					<td>{new Date(lastUpdate).toLocaleString('en-US', { dateStyle: 'short', timeStyle: 'short' })}</td>
 				</tr>
+				{/if}
 				<tr>
 					<td>Current Timestamp</td>
 					<td>{currentTimestamp}</td>
@@ -393,6 +380,13 @@
 		text-align: right;
 		color: var(--text-primary);
 		font-family: 'SF Mono', 'Monaco', 'Inconsolata', 'Roboto Mono', monospace;
+	}
+
+	.data-table-widget td.no-weather {
+		text-align: left;
+		font-family: inherit;
+		color: var(--text-secondary);
+		width: auto;
 	}
 
 	/* Responsive adjustments */
