@@ -1,5 +1,9 @@
 import { json } from '@sveltejs/kit';
 import type { RequestHandler } from './$types';
+import { dayInZone, fromWallClock, parseZone, sameClock, sumByDay } from '$lib/utils/localTime';
+import { shiftDay } from '$lib/utils/siteBoard';
+
+type DayCounts = { date: string; requests: number; errors: number; subrequests: number };
 
 /**
  * Server-side proxy for the Cloudflare API.
@@ -143,6 +147,17 @@ function clampDays(raw: string | null): number {
   const n = parseInt(raw || '7', 10);
   if (![1, 7, 14, 30].includes(n)) return 7;
   return n;
+}
+
+/** The viewer's zone from `?tz=`; graphs count days in it. */
+function zoneParam(url: URL): string {
+  return parseZone(url.searchParams.get('tz')) ?? 'UTC';
+}
+
+/** First day of a `days` window ending today in `zone`, and the instant that day starts. */
+function windowStart(days: number, zone: string): { day: string; at: number } {
+  const day = shiftDay(dayInZone(Date.now(), zone), -(days - 1));
+  return { day, at: fromWallClock(Date.parse(`${day}T00:00:00Z`), zone) };
 }
 
 /** YYYY-MM-DD for `daysAgo` days before today (UTC). day 0 = today */
@@ -317,9 +332,13 @@ async function fetchWorkersByDay(
   token: string,
   accountId: string,
   days: number,
-  onError?: (msg: string) => void
-): Promise<{ daily: { date: string; requests: number; errors: number; subrequests: number }[]; cpuP50: number; cpuP99: number } | null> {
+  onError?: (msg: string) => void,
+  zone = 'UTC'
+): Promise<{ daily: DayCounts[]; utcDaily: DayCounts[]; cpuP50: number; cpuP99: number } | null> {
   try {
+    const start = windowStart(days, zone);
+    // Today's limit meter is a UTC day, which can start before the local one.
+    const since = new Date(Math.min(start.at, Date.parse(`${isoDate(0)}T00:00:00Z`))).toISOString();
     const query = `
       query ($accountTag: String!, $since: Time!, $until: Time!) {
         viewer { accounts(filter: { accountTag: $accountTag }) {
@@ -333,28 +352,21 @@ async function fetchWorkersByDay(
     const data = await cfGraphQL<{ viewer: { accounts: { workersInvocationsAdaptive: { dimensions: { datetimeHour: string }; sum: { requests: number; errors: number; subrequests: number }; quantiles: { cpuTimeP50: number; cpuTimeP99: number } }[] }[] } }>(
       token,
       query,
-      { accountTag: accountId, since: isoDateTime(days), until: isoDateTime(0) }
+      { accountTag: accountId, since, until: isoDateTime(0) }
     );
     const groups = data.viewer.accounts[0]?.workersInvocationsAdaptive || [];
-    const byDay = new Map<string, { requests: number; errors: number; subrequests: number }>();
     let cpuP50 = 0;
     let cpuP99 = 0;
     for (const g of groups) {
-      const date = g.dimensions.datetimeHour.slice(0, 10);
-      const cur = byDay.get(date) || { requests: 0, errors: 0, subrequests: 0 };
-      cur.requests += g.sum.requests;
-      cur.errors += g.sum.errors;
-      cur.subrequests += g.sum.subrequests;
-      byDay.set(date, cur);
       cpuP50 = Math.max(cpuP50, g.quantiles?.cpuTimeP50 ?? 0);
       cpuP99 = Math.max(cpuP99, g.quantiles?.cpuTimeP99 ?? 0);
     }
-    const daily = [...byDay.entries()]
-      .sort((a, b) => a[0].localeCompare(b[0]))
-      .map(([date, v]) => ({ date, ...v }));
+    const hours = groups.map((g) => ({ at: Date.parse(g.dimensions.datetimeHour), counts: { ...g.sum } }));
+    const bucket = (z: string) => sumByDay(hours, z).map(({ date, counts }) => ({ date, ...counts }));
+    const daily = bucket(zone).filter((d) => d.date >= start.day);
     // cpuTimeP50/P99 come back from GraphQL in microseconds; the client renders
     // them as "…ms", so convert here (÷1000) to keep the widget in ms.
-    return { daily, cpuP50: cpuP50 / 1000, cpuP99: cpuP99 / 1000 };
+    return { daily, utcDaily: bucket('UTC'), cpuP50: cpuP50 / 1000, cpuP99: cpuP99 / 1000 };
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);
     console.warn('Workers by-day analytics unavailable:', msg);
@@ -570,7 +582,35 @@ interface HttpRequests1dGroup {
   uniq: { uniques: number };
 }
 
-async function fetchZoneSeries(token: string, zoneId: string, days: number) {
+type ZoneDay = { date: string; requests: number; bytes: number; cachedRequests: number; cachedBytes: number; threats: number; pageViews: number; uniques: number };
+
+/**
+ * Traffic per zone-viewer day from hourly groups. Throws when the plan does not keep hours that far back
+ * (free zones keep a few days), and the caller then stays on Cloudflare's UTC days.
+ */
+async function fetchHourlySums(token: string, zoneIds: string[], days: number, zone: string) {
+  const start = windowStart(days, zone);
+  const query = `
+    query ($zoneTags: [String!], $since: Time!, $until: Time!) {
+      viewer {
+        zones(filter: { zoneTag_in: $zoneTags }) {
+          httpRequests1hGroups(limit: 1000, filter: { datetime_geq: $since, datetime_leq: $until }) {
+            dimensions { datetime }
+            sum { requests bytes cachedRequests cachedBytes threats pageViews }
+          }
+        }
+      }
+    }`;
+  const data = await cfGraphQL<{ viewer: { zones: { httpRequests1hGroups: { dimensions: { datetime: string }; sum: Omit<ZoneDay, 'date' | 'uniques'> }[] }[] } }>(
+    token,
+    query,
+    { zoneTags: zoneIds, since: new Date(start.at).toISOString(), until: isoDateTime(0) }
+  );
+  const hours = data.viewer.zones.flatMap((z) => z.httpRequests1hGroups.map((g) => ({ at: Date.parse(g.dimensions.datetime), counts: { ...g.sum } })));
+  return sumByDay(hours, zone).map(({ date, counts }) => ({ date, ...counts }));
+}
+
+async function fetchZoneSeries(token: string, zoneId: string, days: number, zone: string) {
   const query = `
     query ($zoneTag: String!, $since: String!, $until: String!) {
       viewer {
@@ -594,7 +634,7 @@ async function fetchZoneSeries(token: string, zoneId: string, days: number) {
   );
 
   const groups = data.viewer.zones[0]?.httpRequests1dGroups || [];
-  const series = groups.map((g) => ({
+  let series: ZoneDay[] = groups.map((g) => ({
     date: g.dimensions.date,
     requests: g.sum.requests,
     bytes: g.sum.bytes,
@@ -604,6 +644,19 @@ async function fetchZoneSeries(token: string, zoneId: string, days: number) {
     pageViews: g.sum.pageViews,
     uniques: g.uniq.uniques
   }));
+
+  let bucketZone = 'UTC';
+  if (sameClock(zone, 'UTC')) bucketZone = zone;
+  else {
+    try {
+      // Unique visitors can't be added up across hours, so they keep the UTC day's figure.
+      const uniques = new Map(series.map((s) => [s.date, s.uniques]));
+      series = (await fetchHourlySums(token, [zoneId], days, zone)).map((d) => ({ ...d, uniques: uniques.get(d.date) ?? 0 }));
+      bucketZone = zone;
+    } catch (e) {
+      console.warn('Hourly zone analytics unavailable, using UTC days:', e instanceof Error ? e.message : e);
+    }
+  }
 
   const totals = series.reduce(
     (acc, s) => ({
@@ -617,7 +670,7 @@ async function fetchZoneSeries(token: string, zoneId: string, days: number) {
     { requests: 0, bytes: 0, cachedRequests: 0, threats: 0, pageViews: 0, uniques: 0 }
   );
 
-  return { series, totals };
+  return { series, totals, bucketZone };
 }
 
 /** Status-code, country and cache-status breakdowns via httpRequestsAdaptiveGroups. */
@@ -682,12 +735,13 @@ async function fetchZoneBreakdown(token: string, zoneId: string, days: number) {
 async function handleZoneAnalytics(token: string, url: URL, scope: string, skipCache: boolean) {
   const zoneId = requireParam(url, 'zoneId');
   const days = clampDays(url.searchParams.get('days'));
-  const key = `zone-analytics:${scope}:${zoneId}:${days}`;
+  const zone = zoneParam(url);
+  const key = `zone-analytics:${scope}:${zoneId}:${days}:${zone}`;
   if (!skipCache) {
     const cached = getCached(key);
     if (cached) return json(cached);
   }
-  const base = await fetchZoneSeries(token, zoneId, days);
+  const base = await fetchZoneSeries(token, zoneId, days, zone);
   const breakdown = await fetchZoneBreakdown(token, zoneId, days);
   const result = { ...base, breakdown };
   setCache(key, result);
@@ -699,7 +753,8 @@ async function handleZoneAnalytics(token: string, url: URL, scope: string, skipC
 async function handleOverview(token: string, url: URL, scope: string, skipCache: boolean) {
   const accountId = requireParam(url, 'accountId');
   const days = clampDays(url.searchParams.get('days'));
-  const key = `overview:${scope}:${accountId}:${days}`;
+  const zone = zoneParam(url);
+  const key = `overview:${scope}:${accountId}:${days}:${zone}`;
   if (!skipCache) {
     const cached = getCached(key);
     if (cached) return json(cached);
@@ -710,6 +765,7 @@ async function handleOverview(token: string, url: URL, scope: string, skipCache:
   // Aggregate traffic across every zone in the account (one GraphQL call).
   let series: { date: string; requests: number; bytes: number }[] = [];
   const totals = { requests: 0, bytes: 0, threats: 0, cachedRequests: 0 };
+  let bucketZone = 'UTC';
   if (zones.length > 0) {
     const query = `
       query ($zoneTags: [String!], $since: String!, $until: String!) {
@@ -752,6 +808,17 @@ async function handleOverview(token: string, url: URL, scope: string, skipCache:
       // Analytics permission may be missing — still return counts below.
       console.warn('Overview analytics unavailable:', e instanceof Error ? e.message : e);
     }
+    if (sameClock(zone, 'UTC')) bucketZone = zone;
+    else {
+      try {
+        const local = await fetchHourlySums(token, zones.map((z) => z.id), days, zone);
+        series = local.map(({ date, requests, bytes }) => ({ date, requests, bytes }));
+        for (const key of ['requests', 'bytes', 'threats', 'cachedRequests'] as const) totals[key] = local.reduce((a, d) => a + d[key], 0);
+        bucketZone = zone;
+      } catch (e) {
+        console.warn('Hourly overview unavailable, using UTC days:', e instanceof Error ? e.message : e);
+      }
+    }
   }
 
   // Resource inventory (best-effort; permissions may be absent)
@@ -782,7 +849,7 @@ async function handleOverview(token: string, url: URL, scope: string, skipCache:
   ]);
 
   const kvToday = pickToday(kvByDay);
-  const workersToday = pickToday(workersByDay?.daily ?? null);
+  const workersToday = pickToday(workersByDay?.utcDaily ?? null);
 
   // D1 today = sum across databases for the current UTC day.
   let d1Today: { rowsRead: number; rowsWritten: number } | null = null;
@@ -824,6 +891,7 @@ async function handleOverview(token: string, url: URL, scope: string, skipCache:
     pagesCount: pagesProjects.length,
     workersCount,
     totals,
+    bucketZone,
     series,
     usage,
     analyticsError,
@@ -972,8 +1040,8 @@ async function handleWorkers(token: string, url: URL, scope: string, skipCache: 
   });
 
   // Account-wide daily series (for the chart + today's-usage meter + CPU ceiling)
-  const byDay = await fetchWorkersByDay(token, accountId, days, (msg) => workerReasons.push(msg));
-  const today = pickToday(byDay?.daily ?? null);
+  const byDay = await fetchWorkersByDay(token, accountId, days, (msg) => workerReasons.push(msg), zoneParam(url));
+  const today = pickToday(byDay?.utcDaily ?? null);
   const windowTotals = (byDay?.daily ?? []).reduce(
     (acc, d) => ({ requests: acc.requests + d.requests, errors: acc.errors + d.errors, subrequests: acc.subrequests + d.subrequests }),
     { requests: 0, errors: 0, subrequests: 0 }

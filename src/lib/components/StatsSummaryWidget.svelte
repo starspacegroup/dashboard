@@ -3,6 +3,7 @@
 	import { browser } from '$app/environment';
 	import type { Widget } from '$lib/types/widget';
 	import { widgets } from '$lib/stores/widgets';
+	import { countsLocalDays, dayInZone, nebulakitDays, viewerZone } from '$lib/utils/localTime';
 	import { BOARD_CACHE_KEY, isFresh, readEntry, writeEntry, type BoardEntry } from '$lib/utils/boardCache';
 	import { analyticsConnection } from '$lib/stores/analyticsConnection';
 	import { cloudflareCredentials, resolveToken } from '$lib/stores/cloudflareCredentials';
@@ -126,7 +127,7 @@
 		const id = p.kind === 'cloudflare' ? roll.cfWidget(p) : roll.widgetFor[p.id];
 		const shown: SitePart = {
 			...p,
-			traffic: trimDays(p.traffic, days, today()),
+			traffic: trimDays(p.traffic, days, today(p.traffic)),
 			// Top page/source/country come from the whole fetched window, so say so when the view is shorter.
 			tops: days === 1 || days === 30 ? p.tops : p.tops?.map((t) => ({ ...t, label: `${t.label} (30d)` }))
 		};
@@ -184,7 +185,13 @@
 	// ─── Local copy: paint from it at once, fetch only what it lacks ───
 	let cachedById: Record<string, SitePart> = {};
 	let cacheAgeDays = 0;
-	const today = () => new Date().toISOString().slice(0, 10);
+	const zone = viewerZone();
+	// A series counted in another zone's days can be a day ahead of the viewer, so don't cut that day off.
+	const today = (series?: TrafficSeries | null) => {
+		const local = dayInZone(Date.now(), zone);
+		const utc = dayInZone(Date.now(), 'UTC');
+		return series?.foreignDays && utc > local ? utc : local;
+	};
 	// One 30-day copy serves the 7d and 30d views (cut down for display), so switching between them never refetches.
 	// Only 24h is its own fetch: NebulaKit's hourly data differs from its daily data.
 	const win = () => (days === 1 ? 1 : 30);
@@ -194,15 +201,23 @@
 	function plan(id: string, allowed?: number[]): number {
 		// A NebulaKit card's top page/source/country only come from a whole-window fetch; keep them under 6h old.
 		if (id.startsWith('nk:') && !(cachedById[id]?.fullAt && Date.now() - cachedById[id].fullAt! < TOPS_MAX_AGE)) return win();
-		let n = tailDays(cachedById[id]?.traffic, win(), today(), cacheAgeDays);
+		const old = cachedById[id]?.traffic;
+		// Cloudflare decides by the range asked whether it can give local days, so always ask for the whole window.
+		// A copy in other days can't be topped up either.
+		if (id.startsWith('cf:') || old?.foreignDays) return win();
+		let n = tailDays(old, win(), today(), cacheAgeDays);
 		if (n !== null && allowed) n = allowed.find((v) => v >= n!) ?? null;
 		return n !== null && n < win() ? n : win();
 	}
-	function settle(id: string, fresh: TrafficSeries | null, used: number): TrafficSeries | null {
+	function settle(id: string, fresh: TrafficSeries | null, used: number, local: boolean): TrafficSeries | null {
 		if (!fresh) return null;
-		const stamped = fresh.dates ? { ...fresh, from: shiftDay(today(), -(used - 1)) } : fresh;
-		const joined = used < win() ? spliceSeries(cachedById[id]?.traffic, stamped, win(), today(), used) : stamped;
-		return fillDays(joined, win(), today());
+		// A top-up in other days would mix two calendars: keep the local copy until a whole fetch.
+		if (!local && used < win()) return cachedById[id]?.traffic ?? null;
+		const series: TrafficSeries = local ? fresh : { ...fresh, foreignDays: true };
+		const day = today(series);
+		const stamped = series.dates ? { ...series, from: shiftDay(day, -(used - 1)) } : series;
+		const joined = used < win() ? spliceSeries(cachedById[id]?.traffic, stamped, win(), day, used) : stamped;
+		return fillDays(joined, win(), day);
 	}
 	function notice(gen: number, kind: SourceKind, message: string) {
 		if (gen === generation) notices = { ...notices, [kind]: message };
@@ -245,11 +260,18 @@
 		);
 		return sites.map((s) => async () => {
 			const used = plan(`nk:${s.id}`, [7, 30, 90]);
-			const r = await post(`/api/nebulakit?${new URLSearchParams({ action: 'summary', days: String(used) })}`, {
+			const r = await post(`/api/nebulakit?${new URLSearchParams({ action: 'summary', days: String(used), tz: zone })}`, {
 				url: s.url,
 				token: s.token
 			});
-			if (r.ok) setPart(gen, `nk:${s.id}`, { traffic: settle(`nk:${s.id}`, nebulakitTraffic(r.data, used), used),
+			const days_ = r.ok ? nebulakitDays(r.data, zone) : null;
+			if (r.ok && days_) setPart(gen, `nk:${s.id}`, {
+					traffic: settle(
+						`nk:${s.id}`,
+						nebulakitTraffic(used === 1 ? r.data : { traffic: { ...r.data.traffic, daily: days_.daily } }, used),
+						used,
+						used === 1 || days_.local
+					),
 					...(used === win()
 						? { tops: nebulakitTops(r.data), fullAt: Date.now() }
 						: { tops: cachedById[`nk:${s.id}`]?.tops, fullAt: cachedById[`nk:${s.id}`]?.fullAt }),
@@ -280,23 +302,23 @@
 					for (const account of acc.data.accounts ?? []) {
 						const z = await post(`/api/cloudflare?${new URLSearchParams({ action: 'zones', accountId: account.id })}`, { apiToken: token });
 						if (!z.ok) continue;
-						const zones = ((z.data.zones ?? []) as { id: string; name: string }[]).filter((zone) => !seen.has(zone.id));
-						zones.forEach((zone) => seen.add(zone.id));
-						for (const zone of zones) {
+						const zones = ((z.data.zones ?? []) as { id: string; name: string }[]).filter((x) => !seen.has(x.id));
+						zones.forEach((x) => seen.add(x.id));
+						for (const cfZone of zones) {
 							tasks.push(async () => {
 								// A domain is only shown, and only fetched, when a site we have a widget for lives in it.
-								const zoneHost = hostOf(zone.name);
+								const zoneHost = hostOf(cfZone.name);
 								const claimed =
 									zoneHost &&
 									Object.values(parts).some(
 										(x) => x.kind !== 'cloudflare' && x.host && (x.host === zoneHost || x.host.endsWith('.' + zoneHost))
 									);
-								if (!claimed && !coverage.zones.has(zone.id)) return;
+								if (!claimed && !coverage.zones.has(cfZone.id)) return;
 								addParts(gen, [
 									{
 										kind: 'cloudflare' as const,
-										id: `cf:${zone.id}`,
-										name: zone.name,
+										id: `cf:${cfZone.id}`,
+										name: cfZone.name,
 										host: zoneHost,
 										group: `${token.slice(-8)}:${account.id}`,
 										url: FALLBACK_URL.cloudflare,
@@ -304,13 +326,13 @@
 										state: 'loading' as const
 									}
 								]);
-								const used = plan(`cf:${zone.id}`);
+								const used = plan(`cf:${cfZone.id}`);
 								const r = await post(
-									`/api/cloudflare?${new URLSearchParams({ action: 'zone-analytics', zoneId: zone.id, days: String(used) })}`,
+									`/api/cloudflare?${new URLSearchParams({ action: 'zone-analytics', zoneId: cfZone.id, days: String(used), tz: zone })}`,
 									{ apiToken: token }
 								);
-								if (r.ok) setPart(gen, `cf:${zone.id}`, { traffic: settle(`cf:${zone.id}`, cloudflareTraffic(r.data), used), state: 'ok', error: undefined });
-								else setPart(gen, `cf:${zone.id}`, { state: 'error', error: failure(r).text });
+								if (r.ok) setPart(gen, `cf:${cfZone.id}`, { traffic: settle(`cf:${cfZone.id}`, cloudflareTraffic(r.data), used, countsLocalDays(r.data.bucketZone, zone)), state: 'ok', error: undefined });
+								else setPart(gen, `cf:${cfZone.id}`, { state: 'error', error: failure(r).text });
 							});
 						}
 					}
@@ -365,10 +387,10 @@
 				}
 				const used = plan(`ga:${p.propertyId}`);
 				const rep = await post(
-					`/api/analytics?${new URLSearchParams({ action: 'report', propertyId: p.propertyId, metrics: 'sessions,screenPageViews', days: String(used) })}`,
+					`/api/analytics?${new URLSearchParams({ action: 'report', propertyId: p.propertyId, metrics: 'sessions,screenPageViews', days: String(used), tz: zone, through: 'today' })}`,
 					{ refreshToken: token }
 				);
-				if (rep.ok) setPart(gen, `ga:${p.propertyId}`, { traffic: settle(`ga:${p.propertyId}`, analyticsTraffic(rep.data.rows), used), state: 'ok', error: undefined });
+				if (rep.ok) setPart(gen, `ga:${p.propertyId}`, { traffic: settle(`ga:${p.propertyId}`, analyticsTraffic(rep.data.rows), used, countsLocalDays(rep.data.bucketZone, zone)), state: 'ok', error: undefined });
 				else setPart(gen, `ga:${p.propertyId}`, { state: 'error', error: failure(rep).text });
 			});
 		} catch {
@@ -379,7 +401,9 @@
 
 	function readCache(): BoardEntry | null {
 		try {
-			return readEntry(localStorage.getItem(BOARD_CACHE_KEY), win(), Date.now());
+			const entry = readEntry(localStorage.getItem(BOARD_CACHE_KEY), win(), Date.now());
+			// A copy counted for another time zone has different days.
+			return entry?.sig.startsWith(JSON.stringify([zone]).slice(0, -1)) ? entry : null;
 		} catch {
 			return null;
 		}
@@ -419,6 +443,7 @@
 
 	// Refresh when the window or the connections change, not on every widget-store tick.
 	$: connections = JSON.stringify([
+		zone,
 		$nebulakitSites.sites.map((s) => [s.id, s.url, s.token, s.label]),
 		$cloudflareCredentials.credentials.map((c) => c.token),
 		$analyticsConnection.refreshToken,
@@ -552,7 +577,7 @@
 						</span>
 						<span class="chips">
 							{#each row.sources as b (b.kind)}
-								<span class="chip" title="{SOURCE_NAME[b.kind]}: {b.total} {b.unit}"><span aria-hidden="true">{ICON[b.kind]}</span>{b.total}</span>
+								<span class="chip" title="{SOURCE_NAME[b.kind]}: {b.total} {b.unit}{b.note ? ` (${b.note})` : ''}"><span aria-hidden="true">{ICON[b.kind]}</span>{b.total}</span>
 							{/each}
 						</span>
 						<span class="bar" style="width: {Math.round(barShare(row, maxes) * 100)}%"></span>
@@ -570,7 +595,7 @@
 									title={b.widgetId ? `Open the ${SOURCE_NAME[b.kind]} widget` : `Open ${SOURCE_NAME[b.kind]}`}
 									on:click={() => (b.widgetId ? revealWidget(b.widgetId) : b.url && window.open(b.url, '_blank', 'noopener,noreferrer'))}
 								>
-									<span class="bhead"><span class="ico" aria-hidden="true">{ICON[b.kind]}</span><span class="bname">{SOURCE_NAME[b.kind]}</span><b>{b.total}</b><span class="unit">{b.unit}</span></span>
+									<span class="bhead"><span class="ico" aria-hidden="true">{ICON[b.kind]}</span><span class="bname">{SOURCE_NAME[b.kind]}</span><b>{b.total}</b><span class="unit">{b.unit}{b.note ? ` · ${b.note}` : ''}</span></span>
 									{#each b.facts as f (f.label)}
 										<span class="fact"><span class="flabel">{f.label}</span><span class="fval">{f.value}</span></span>
 									{/each}

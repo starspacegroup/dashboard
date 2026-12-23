@@ -33,12 +33,14 @@ export interface TrafficSeries {
 	measure: Measure;
 	/** Oldest first. Hourly for a 24h NebulaKit window, daily otherwise. */
 	values: number[];
-	/** Daily series only: the UTC day (YYYY-MM-DD) of each value. */
+	/** Daily series only: the day (YYYY-MM-DD) of each value, in the viewer's zone unless `foreignDays`. */
 	dates?: string[];
 	/** Other counts per point (same length as `values`), e.g. `signedIn`, `bytes`. Summed over the window for the card's facts. */
 	extra?: Record<string, number[]>;
 	/** Daily series only: the first day the fetch covered. Days before the first date with no row had no traffic. */
 	from?: string;
+	/** The source could only count in its own days (UTC, or a GA property's), not the viewer's. */
+	foreignDays?: boolean;
 }
 
 /** `20261220`, `2026-12-20` or an ISO timestamp → `2026-12-20`; anything else null. */
@@ -448,6 +450,8 @@ export interface SourceBlock {
 	total: string;
 	unit: string;
 	facts: Fact[];
+	/** Said beside the block when its days are not the viewer's. */
+	note?: string;
 	widgetId?: string;
 	url?: string;
 }
@@ -464,6 +468,7 @@ export function sourceBlocks(parts: SitePart[], max = 3): SourceBlock[] {
 			total: compactNumber(total(p.traffic!.values)),
 			unit: MEASURE_LABEL[p.traffic!.measure],
 			facts: factsOf(p).slice(0, max),
+			note: p.traffic!.foreignDays ? (p.kind === 'analytics' ? 'property days' : 'UTC days') : undefined,
 			widgetId: p.widgetId,
 			url: p.url
 		}));

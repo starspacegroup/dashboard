@@ -2,6 +2,9 @@ import { json } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import type { RequestHandler } from './$types';
 import { streamHosts } from '$lib/utils/siteBoard';
+import { canRebuild, rebuildRows, rebuiltTotals } from '$lib/utils/gaLocal';
+import { dayInZone, fromWallClock, parseZone, sameClock } from '$lib/utils/localTime';
+import { shiftDay } from '$lib/utils/siteBoard';
 
 // Server-side cache for analytics data
 interface CacheEntry {
@@ -269,13 +272,15 @@ async function handleReport(url: URL, skipCache: boolean, accessToken: string, c
 
   const clampedDays = Math.min(Math.max(days, 1), 365);
 
-  const cacheKey = `report:${cacheScope}:${propertyId}:${requestedMetrics.join(',')}:${clampedDays}`;
+  const zone = parseZone(url.searchParams.get('tz'));
+  const throughToday = url.searchParams.get('through') === 'today';
+  const cacheKey = `report:${cacheScope}:${propertyId}:${requestedMetrics.join(',')}:${clampedDays}:${zone}:${throughToday}`;
   if (!skipCache) {
     const cached = getCached(cacheKey);
     if (cached) return json(cached);
   }
 
-  const endDate = 'yesterday';
+  const endDate = throughToday ? 'today' : 'yesterday';
   const startDate = `${clampedDays}daysAgo`;
 
   const body = {
@@ -287,17 +292,16 @@ async function handleReport(url: URL, skipCache: boolean, accessToken: string, c
     metricAggregations: ['TOTAL']
   };
 
-  const res = await fetchWithTimeout(
-    `https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(propertyId)}:runReport`,
-    {
+  const runReport = (request: unknown) =>
+    fetchWithTimeout(`https://analyticsdata.googleapis.com/v1beta/properties/${encodeURIComponent(propertyId)}:runReport`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${accessToken}`,
         'Content-Type': 'application/json'
       },
-      body: JSON.stringify(body)
-    }
-  );
+      body: JSON.stringify(request)
+    });
+  const res = await runReport(body);
 
   if (!res.ok) {
     const errBody = await res.text();
@@ -309,6 +313,7 @@ async function handleReport(url: URL, skipCache: boolean, accessToken: string, c
     rows?: { dimensionValues: { value: string; }[]; metricValues: { value: string; }[]; }[];
     metricHeaders?: { name: string; type: string; }[];
     totals?: { metricValues: { value: string; }[]; }[];
+    metadata?: { timeZone?: string };
   };
 
   const metricNames = raw.metricHeaders?.map((h) => h.name) || requestedMetrics;
@@ -340,7 +345,51 @@ async function handleReport(url: URL, skipCache: boolean, accessToken: string, c
     });
   }
 
-  const result = { rows, totals, metrics: metricNames, days: clampedDays };
+  // GA counts days in the property's zone. When the viewer's differs, rebuild them from hours.
+  const propertyZone = parseZone(raw.metadata?.timeZone);
+  let outRows = rows;
+  let outTotals = totals;
+  let bucketZone = propertyZone ?? 'UTC';
+  if (zone && propertyZone && sameClock(zone, propertyZone)) bucketZone = zone;
+  else if (zone && propertyZone && metricNames.some(canRebuild)) {
+    const asked = [...new Set([...metricNames.filter(canRebuild), 'sessions'])];
+    const hourly = await runReport({
+      // A day either side covers the offset between the two zones.
+      dateRanges: [{ startDate: `${clampedDays + 1}daysAgo`, endDate: 'today' }],
+      dimensions: [{ name: 'dateHour' }],
+      metrics: asked.map((name) => ({ name })),
+      limit: 10000
+    });
+    if (hourly.ok) {
+      const data = (await hourly.json()) as typeof raw;
+      const hours = (data.rows || []).map((row) => ({
+        dateHour: row.dimensionValues[0].value,
+        values: Object.fromEntries(asked.map((name, i) => [name, Number(row.metricValues[i]?.value) || 0]))
+      }));
+      const today = dayInZone(Date.now(), zone);
+      const from = shiftDay(today, -clampedDays);
+      const to = throughToday ? today : shiftDay(today, -1);
+      outRows = rebuildRows(hours, rows, metricNames, propertyZone, zone, from, to) as typeof rows;
+      const inWindow = hours.filter((h) => {
+        const d = h.dateHour;
+        const at = fromWallClock(Date.UTC(+d.slice(0, 4), +d.slice(4, 6) - 1, +d.slice(6, 8), +d.slice(8, 10)), propertyZone);
+        const day = dayInZone(at, zone);
+        return day >= from && day <= to;
+      });
+      outTotals = rebuiltTotals(outRows, inWindow.map((h) => h.values), metricNames, totals);
+      bucketZone = zone;
+    } else console.warn('GA4 hourly report unavailable, using property days:', hourly.status);
+  }
+
+  const result = {
+    rows: outRows,
+    totals: outTotals,
+    metrics: metricNames,
+    days: clampedDays,
+    bucketZone,
+    // Metrics still counted in the property's days.
+    propertyDayMetrics: zone && bucketZone === zone && propertyZone && !sameClock(zone, propertyZone) ? metricNames.filter((m) => !canRebuild(m)) : []
+  };
   setCache(cacheKey, result);
   return json(result);
 }

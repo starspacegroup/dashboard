@@ -168,6 +168,21 @@ and sort (Traffic / Trending / A–Z) are saved, in `config.statsSummary`.
   days. Needs dated series (`dates`/`from`; `tailDays`, `spliceSeries`); NebulaKit's 24h hourly series is always full.
 - The arithmetic is pure and property-tested; the component only fetches and draws.
 
+### Graph days are the viewer's (`utils/localTime.ts`)
+Every traffic graph buckets days and hours in the browser's zone. Sources count in their own zones, so each API takes
+`?tz=` and builds local days from hourly counts; never slice a `toISOString()` for a day key.
+- **NebulaKit**: the proxy forwards `tz`; a current site answers with `bucketZone` and UTC-hour counters
+  (`nebulakitDays`). An older site only has UTC days, and the graph says so.
+- **Google Analytics**: counts in the property's zone. When it differs, `dateHour` rows are regrouped (`utils/gaLocal.ts`);
+  rates are weighted by sessions. User counts can't be rebuilt from hours and keep property days (`propertyDayMetrics`).
+- **Cloudflare**: zone and overview series use `httpRequests1hGroups`; a plan that doesn't keep hours that far back
+  falls back to UTC days (`bucketZone: 'UTC'`, noted under the chart). Unique visitors stay per UTC day. Workers series
+  regroup `datetimeHour`.
+- **Stays UTC on purpose**: limit meters and NebulaKit's usage chart (Cloudflare resets limits at 00:00 UTC). Copilot
+  metrics only exist per UTC day.
+- The Sites board flags a series counted in other days (`foreignDays`), never tops it up, and drops a local copy made
+  in another zone. Weather graphs follow the weather location's clock.
+
 ### Spacetime Clock widget
 `SpacetimeClockWidget.svelte` draws the two rings of <https://clock.starspace.group> for the widget's own
 `config.location` or the dashboard location, entirely client-side (no API route, no connection, nothing synced
