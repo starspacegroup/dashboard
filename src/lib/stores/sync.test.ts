@@ -1,4 +1,5 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import * as fc from 'fast-check';
 
 vi.mock('$app/environment', () => ({ browser: true }));
 const loadable = () => ({ load: vi.fn(), reload: vi.fn() });
@@ -135,5 +136,101 @@ describe('sync engine', () => {
 		stop();
 		expect(storage.getItem('dashboard-widgets')).toBe('[2]');
 		expect(storage.getItem('dashboard-cloudflare-credentials')).toBe('[{"id":"a"}]');
+	});
+
+	// A server that keeps one snapshot with last-write-wins, like the real route.
+	function server(state: Record<string, string | null> | null = null, updatedAt = 0) {
+		const remote = { state, updatedAt, offline: false };
+		fetchMock.mockImplementation(async (_url: string, init?: RequestInit) => {
+			if (init?.method !== 'PUT') return json({ state: remote.state, updatedAt: remote.updatedAt });
+			if (remote.offline) throw new Error('offline');
+			const body = JSON.parse(init.body as string);
+			if (remote.updatedAt > body.updatedAt)
+				return json({ ok: false, conflict: true, updatedAt: remote.updatedAt });
+			remote.state = body.state;
+			remote.updatedAt = body.updatedAt;
+			return json({ ok: true, updatedAt: body.updatedAt });
+		});
+		return remote;
+	}
+
+	// A page load: fresh module state, same localStorage.
+	async function load(user = 'alice') {
+		vi.resetModules();
+		const sync = await import('./sync');
+		const stop = sync.startSync(user);
+		await sync.syncReady();
+		await vi.advanceTimersByTimeAsync(2500);
+		return { ...sync, stop };
+	}
+
+	function syncedBefore(at: number) {
+		storage.setItem('dashboard-sync-user', 'alice');
+		storage.setItem('dashboard-sync-updated-at', String(at));
+	}
+
+	it('sends a change on the next load when the tab closed before the debounce', async () => {
+		vi.setSystemTime(1000);
+		syncedBefore(500);
+		const remote = server({ 'dashboard-widgets': '[1]' }, 500);
+		const first = await load();
+		storage.setItem('dashboard-widgets', '[1,2]');
+		first.markDirty();
+		// The tab dies here: no timer runs and nothing is stopped.
+		vi.clearAllTimers();
+		await load();
+		expect(remote.state?.['dashboard-widgets']).toBe('[1,2]');
+		expect(storage.getItem('dashboard-widgets')).toBe('[1,2]');
+	});
+
+	it('retries a push that failed, without needing another edit', async () => {
+		vi.setSystemTime(1000);
+		syncedBefore(500);
+		const remote = server({ 'dashboard-widgets': '[1]' }, 500);
+		const sync = await load();
+		remote.offline = true;
+		storage.setItem('dashboard-widgets', '[1,2]');
+		sync.markDirty();
+		await vi.advanceTimersByTimeAsync(2500);
+		remote.offline = false;
+		await vi.advanceTimersByTimeAsync(61_000);
+		expect(remote.state?.['dashboard-widgets']).toBe('[1,2]');
+		sync.stop();
+	});
+
+	it('keeps whichever edit is newer: the unsent local one or the remote one', async () => {
+		await fc.assert(
+			fc.asyncProperty(
+				fc.integer({ min: 1000, max: 100_000 }),
+				fc.integer({ min: 1000, max: 100_000 }),
+				async (localAt, remoteAt) => {
+					fc.pre(localAt !== remoteAt);
+					storage = memoryStorage();
+					vi.stubGlobal('localStorage', storage);
+					syncedBefore(500);
+					storage.setItem('dashboard-widgets', '["local"]');
+					storage.setItem('dashboard-sync-unsent-at', String(localAt));
+					const remote = server({ 'dashboard-widgets': '["remote"]' }, remoteAt);
+					vi.setSystemTime(200_000);
+					const sync = await load();
+					sync.stop();
+					const winner = localAt > remoteAt ? '["local"]' : '["remote"]';
+					expect(storage.getItem('dashboard-widgets')).toBe(winner);
+					expect(remote.state?.['dashboard-widgets']).toBe(winner);
+					expect(storage.getItem('dashboard-sync-unsent-at')).toBeNull();
+				}
+			),
+			{ numRuns: 50 }
+		);
+	});
+
+	it('never lets a browser that has not synced yet overwrite the remote state', async () => {
+		storage.setItem('dashboard-widgets', '["defaults"]');
+		storage.setItem('dashboard-sync-unsent-at', '999999');
+		const remote = server({ 'dashboard-widgets': '["mine"]' }, 500);
+		const sync = await load();
+		sync.stop();
+		expect(storage.getItem('dashboard-widgets')).toBe('["mine"]');
+		expect(remote.state?.['dashboard-widgets']).toBe('["mine"]');
 	});
 });
