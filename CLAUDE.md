@@ -132,6 +132,12 @@ rather than silently emptying the list.
     4. Free zones cap `httpRequestsAdaptiveGroups` at a **1-day** range; `fetchZoneBreakdown` retries with a 24h window and returns `windowDays` so the client can say so.
   - Verify query changes against the live schema before shipping — the datasets are introspectable (`{ __schema { types { name } } }`, `AccountKvStorageAdaptiveGroupsDimensions`, …).
 
+### Crypto widget: never one coin's number under another's name
+`CryptoWidget.svelte` holds each price and chart with the coin, currency (and timeframe) it was asked for
+(`utils/taggedAnswer.ts`, property-tested). A late answer is dropped, and a number with no answer for the
+current selection shows as "—", never 0. A failed refresh keeps the last good value for the same selection;
+a chart that has none shows Retry. A coin picked from search saves `coinName`/`coinSymbol` in its config.
+
 ### Stats Summary widget (the Sites board)
 `StatsSummaryWidget.svelte` is one ranked list of **every site** the dashboard can see, one row per site, with a
 trend graph, the traffic total, and a "busier lately" chip. It has no connection of its own: it reads the

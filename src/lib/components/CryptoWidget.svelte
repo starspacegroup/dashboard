@@ -4,6 +4,7 @@
 	import type { Widget } from '$lib/types/widget';
 	import { widgets } from '$lib/stores/widgets';
 	import { setLiveTitle } from '$lib/stores/liveTitles';
+	import { accept, shown, type Tagged } from '$lib/utils/taggedAnswer';
 
 	export let widget: Widget;
 
@@ -46,7 +47,6 @@
 	let days = widget.config?.crypto?.days || DEFAULT_DAYS;
 
 	let isLoading = true;
-	let error = '';
 	let showCoinSearch = false;
 	let searchQuery = '';
 	let searchResults: Array<{ id: string; name: string; symbol: string; thumb: string; marketCapRank: number }> = [];
@@ -55,20 +55,32 @@
 	let refreshTimer: ReturnType<typeof setInterval> | null = null;
 
 	// Spot price — fetched independently from chart data so it never
-	// jumps when the user switches timeframes.
-	let currentPrice = 0;
+	// jumps when the user switches timeframes. Both are remembered with what
+	// they were asked for, so a failed or late request can't leave one coin's
+	// numbers under another's name.
+	let priceAnswer: Tagged<number> | null = null;
+	let chartAnswer: Tagged<[number, number][]> | null = null;
+	let failedChartKey = '';
+
+	let coinName = widget.config?.crypto?.coinName || '';
+	let coinSymbol = widget.config?.crypto?.coinSymbol || '';
+
+	$: priceKey = `${coinId}:${vsCurrency}`;
+	$: chartKey = `${coinId}:${vsCurrency}:${days}`;
+	$: currentPrice = shown(priceAnswer, priceKey);
 
 	// Chart-derived stats (depend on selected timeframe)
-	let chartChangePercent = 0;
-	let high = 0;
-	let low = 0;
-	let coinName = '';
-	let coinSymbol = '';
-
-	// Chart data
-	let chartPrices: [number, number][] = [];
-	let chartMin = 0;
-	let chartMax = 0;
+	$: chartPrices = shown(chartAnswer, chartKey) ?? [];
+	$: chartValues = chartPrices.map((p) => p[1]);
+	$: chartMin = chartValues.length ? Math.min(...chartValues) : 0;
+	$: chartMax = chartValues.length ? Math.max(...chartValues) : 0;
+	$: hasStats = chartValues.length > 1;
+	$: high = hasStats ? chartMax : null;
+	$: low = hasStats ? chartMin : null;
+	$: openPrice = hasStats ? chartValues[0] : null;
+	$: chartChangePercent = hasStats && chartValues[0] !== 0
+		? ((chartValues[chartValues.length - 1] - chartValues[0]) / chartValues[0]) * 100
+		: hasStats ? 0 : null;
 
 	// Interactive chart state
 	let chartContainer: HTMLDivElement;
@@ -97,13 +109,14 @@
 		? (chartPrices[0][1] !== 0 ? ((hoverPrice - chartPrices[0][1]) / chartPrices[0][1]) * 100 : 0)
 		: chartChangePercent;
 
-	$: isPositive = displayChangePercent >= 0;
+	$: isPositive = (displayChangePercent ?? 0) >= 0;
 
 	$: vsSymbol = VS_CURRENCIES.find(c => c.id === vsCurrency)?.symbol || '$';
 
 	// ─── Dynamic Widget Title (display-only, never persisted/synced) ───
-	$: if (coinSymbol && currentPrice > 0) {
-		setLiveTitle(widget.id, `${coinSymbol}${vsCurrency.toUpperCase()} — ${vsSymbol}${formatPrice(currentPrice)}`);
+	$: if (browser && coinSymbol) {
+		const pair = `${coinSymbol}${vsCurrency.toUpperCase()}`;
+		setLiveTitle(widget.id, currentPrice === null ? pair : `${pair} — ${vsSymbol}${formatPrice(currentPrice)}`);
 	}
 
 	// ─── Chart SVG computation ───────────────────────────
@@ -140,6 +153,7 @@
 
 	/** Fetch the real-time spot price from /simple/price */
 	async function fetchPrice(skipCache = false) {
+		const asked = `${coinId}:${vsCurrency}`;
 		try {
 			const params = new URLSearchParams({
 				action: 'price',
@@ -150,15 +164,18 @@
 			const res = await fetch(`/api/crypto?${params}`);
 			if (!res.ok) throw new Error('Failed to fetch price');
 			const data = await res.json();
-			currentPrice = data.price ?? 0;
+			if (typeof data.price !== 'number') throw new Error('No price in answer');
+			priceAnswer = accept(priceAnswer, `${coinId}:${vsCurrency}`, { key: asked, value: data.price });
 		} catch (err) {
+			// The last good price for this coin stays up; with none, a dash.
 			console.error('Error fetching crypto price:', err);
-			// Don't overwrite error if chart already set it
 		}
 	}
 
 	/** Fetch chart data for the selected timeframe */
 	async function fetchChart(skipCache = false) {
+		const asked = `${coinId}:${vsCurrency}:${days}`;
+		failedChartKey = '';
 		try {
 			const params = new URLSearchParams({
 				action: 'chart',
@@ -170,21 +187,13 @@
 			const res = await fetch(`/api/crypto?${params}`);
 			if (!res.ok) throw new Error('Failed to fetch chart');
 			const data = await res.json();
-			chartPrices = data.prices || [];
-			if (chartPrices.length > 1) {
-				const vals = chartPrices.map((p: [number, number]) => p[1]);
-				chartMin = Math.min(...vals);
-				chartMax = Math.max(...vals);
-				high = chartMax;
-				low = chartMin;
-				const startPrice = vals[0];
-				chartChangePercent = startPrice !== 0
-					? ((vals[vals.length - 1] - startPrice) / startPrice) * 100
-					: 0;
-			}
+			chartAnswer = accept(chartAnswer, `${coinId}:${vsCurrency}:${days}`, {
+				key: asked,
+				value: data.prices || []
+			});
 		} catch (err) {
 			console.error('Error fetching crypto chart:', err);
-			error = 'Failed to load chart data';
+			if (asked === `${coinId}:${vsCurrency}:${days}`) failedChartKey = asked;
 		}
 	}
 
@@ -203,7 +212,6 @@
 	/** Fetch both price + chart in parallel (initial load / coin change) */
 	async function fetchAll(skipCache = false) {
 		isLoading = true;
-		error = '';
 		resolveCoinMeta();
 		await Promise.all([fetchPrice(skipCache), fetchChart(skipCache)]);
 		isLoading = false;
@@ -239,22 +247,27 @@
 	}
 
 	function selectCoin(id: string) {
-		// Set name/symbol from search results if available
+		// Set name/symbol from search results if available. Otherwise forget the
+		// previous coin's, so resolveCoinMeta names the new one.
 		const fromSearch = searchResults.find(c => c.id === id);
+		coinName = '';
 		if (fromSearch) {
 			coinName = fromSearch.name;
 			coinSymbol = fromSearch.symbol?.toUpperCase() || '';
 		}
 		coinId = id;
+		handleChartMouseLeave();
 		showCoinSearch = false;
 		searchQuery = '';
 		searchResults = [];
+		resolveCoinMeta();
 		saveConfig();
 		fetchAll(); // coin changed → need new price + chart
 	}
 
 	function selectTimeframe(d: number) {
 		days = d;
+		handleChartMouseLeave();
 		saveConfig();
 		// Only re-fetch chart — current price is independent of timeframe
 		fetchChart();
@@ -262,13 +275,15 @@
 
 	function selectCurrency(vs: string) {
 		vsCurrency = vs;
+		handleChartMouseLeave();
 		saveConfig();
 		fetchAll(); // currency changed → need new price + chart
 	}
 
 	function saveConfig() {
 		widgets.updateWidgetConfig(widget.id, {
-			crypto: { coinId, vsCurrency, days }
+			// The name and symbol ride along: only popular coins can be named from the id.
+			crypto: { coinId, vsCurrency, days, coinName, coinSymbol }
 		});
 	}
 
@@ -330,8 +345,14 @@
 		return num.toFixed(2);
 	}
 
-	function formatPercent(pct: number): string {
+	function formatPercent(pct: number | null): string {
+		if (pct === null) return '—';
 		return (pct >= 0 ? '+' : '') + pct.toFixed(2) + '%';
+	}
+
+	/** A price with its currency sign, or a dash when there is none to show. */
+	function money(price: number | null, symbol: string): string {
+		return price === null ? '—' : `${symbol}${formatPrice(price)}`;
 	}
 
 	function formatChartTime(timestamp: number): string {
@@ -372,7 +393,7 @@
 </script>
 
 <div class="crypto-widget" class:loading={isLoading}>
-	{#if isLoading && !coinName}
+	{#if !coinName}
 		<!-- Initial skeleton loader -->
 		<div class="skeleton-wrap">
 			<div class="skeleton-header">
@@ -389,12 +410,6 @@
 				<div class="skeleton-line w30" />
 			</div>
 		</div>
-	{:else if error && !coinName}
-		<div class="error-state">
-			<span class="error-icon">⚠</span>
-			<p>{error}</p>
-			<button class="retry-btn" on:click={() => fetchAll()}>Retry</button>
-		</div>
 	{:else}
 		<!-- ─── Header ─────────────────────────────────── -->
 		<div class="header">
@@ -410,7 +425,7 @@
 			</button>
 
 			<div class="price-block">
-				<span class="current-price" class:hovering={isHovering && hoverIndex >= 0}>{vsSymbol}{formatPrice(displayPrice)}</span>
+				<span class="current-price" class:hovering={isHovering && hoverIndex >= 0}>{money(displayPrice, vsSymbol)}</span>
 				<span class="price-change" class:positive={isPositive} class:negative={!isPositive}>
 					{formatPercent(displayChangePercent)}
 					<span class="change-label">{isHovering && hoverIndex >= 0 ? hoverTime : displayChangeLabel}</span>
@@ -553,9 +568,14 @@
 				<!-- Y-axis labels -->
 				<div class="chart-label chart-label-max">{vsSymbol}{formatCompact(chartMax)}</div>
 				<div class="chart-label chart-label-min">{vsSymbol}{formatCompact(chartMin)}</div>
+			{:else if failedChartKey === chartKey}
+				<div class="chart-empty" role="alert">
+					<span>Couldn't load prices</span>
+					<button class="retry-btn" on:click={() => fetchAll()}>Retry</button>
+				</div>
 			{:else}
 				<div class="chart-empty">
-					<span>No chart data</span>
+					<span>{shown(chartAnswer, chartKey) ? 'No chart data' : 'Loading chart…'}</span>
 				</div>
 			{/if}
 		</div>
@@ -590,24 +610,24 @@
 		<div class="stats-grid">
 			<div class="stat">
 				<span class="stat-label">High</span>
-				<span class="stat-value">{vsSymbol}{formatPrice(high)}</span>
+				<span class="stat-value">{money(high, vsSymbol)}</span>
 			</div>
 			<div class="stat">
 				<span class="stat-label">Low</span>
-				<span class="stat-value">{vsSymbol}{formatPrice(low)}</span>
+				<span class="stat-value">{money(low, vsSymbol)}</span>
 			</div>
 			<div class="stat">
 				<span class="stat-label">Change</span>
-				<span class="stat-value" class:positive={chartChangePercent >= 0} class:negative={chartChangePercent < 0}>{formatPercent(chartChangePercent)}</span>
+				<span class="stat-value" class:positive={chartChangePercent !== null && chartChangePercent >= 0} class:negative={chartChangePercent !== null && chartChangePercent < 0}>{formatPercent(chartChangePercent)}</span>
 			</div>
 			<div class="stat">
 				<span class="stat-label">Open</span>
-				<span class="stat-value">{vsSymbol}{formatPrice(chartPrices.length > 0 ? chartPrices[0][1] : 0)}</span>
+				<span class="stat-value">{money(openPrice, vsSymbol)}</span>
 			</div>
 		</div>
 
 		<!-- ─── Price Range Bar ──────────────────────────── -->
-		{#if high > low}
+		{#if currentPrice !== null && high !== null && low !== null && high > low}
 			<div class="range-bar-wrap">
 				<div class="range-bar">
 					<div
@@ -701,20 +721,6 @@
 	}
 
 	/* ─── Error State ─────────────────────────────────── */
-	.error-state {
-		display: flex;
-		flex-direction: column;
-		align-items: center;
-		gap: 0.5rem;
-		padding: 2rem 1rem;
-		text-align: center;
-		color: var(--text-secondary);
-	}
-
-	.error-icon {
-		font-size: 1.5rem;
-	}
-
 	.retry-btn {
 		padding: 0.4rem 1rem;
 		background: var(--primary-color);
@@ -1067,6 +1073,8 @@
 
 	.chart-empty {
 		display: flex;
+		flex-direction: column;
+		gap: 0.5rem;
 		align-items: center;
 		justify-content: center;
 		height: 100%;
