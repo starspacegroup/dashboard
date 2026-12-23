@@ -28,6 +28,8 @@ export interface WidgetConfig {
 		coinId: string; // CoinGecko coin ID (e.g., 'bitcoin')
 		vsCurrency: string; // Target currency (e.g., 'usd')
 		days: number; // Chart timeframe in days (1, 7, 30, 90, 365)
+		coinName?: string;
+		coinSymbol?: string;
 	};
 	analytics?: {
 		propertyId: string; // GA4 property ID (numeric)
