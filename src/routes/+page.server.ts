@@ -229,6 +229,15 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 		}
 	}
 
+	// Set when GitHub errors (5xx) or times out on part of the load. That part
+	// keeps its last good copy: a failed request is not an empty list.
+	let partFailed = false;
+
+	function lastGood<T>(previous: T | undefined, empty: T): T {
+		partFailed = true;
+		return previous ?? empty;
+	}
+
 	try {
 		// Get the user's access token from the session
 		const accessToken = session.accessToken;
@@ -288,7 +297,7 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 		}
 
 		// ── Helper: fetch a single PR search query ──
-		async function fetchPRSearch(query: string): Promise<GitHubPullRequest[]> {
+		async function fetchPRSearch(query: string, previous?: GitHubPullRequest[]): Promise<GitHubPullRequest[]> {
 			try {
 				const res = await fetch(
 					`https://api.github.com/search/issues?q=${encodeURIComponent(query)}&sort=updated&order=desc&per_page=100`,
@@ -306,8 +315,10 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 				}
 				noteRateLimit(res.status);
 				console.error('[ERROR] PR search failed:', res.status);
+				if (res.status >= 500) return lastGood(previous, []);
 			} catch (error) {
 				console.error('[ERROR] PR search error:', error);
+				return lastGood(previous, []);
 			}
 			return [];
 		}
@@ -340,10 +351,11 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 					return { organization: orgName, metrics: [], error: 'Copilot Metrics API is disabled for this organization' };
 				}
 				// 404 = not enabled → skip
+				if (metricsResponse.status < 500) return null;
 			} catch (error) {
 				console.error(`[ERROR] Copilot metrics error for ${orgName}:`, error);
 			}
-			return null;
+			return lastGood(cached?.data.copilotMetrics?.find((m) => m.organization === orgName), null);
 		}
 
 		// ── Helper: fetch GraphQL projects ──
@@ -405,13 +417,16 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 				if (!graphqlResponse.ok) {
 					const errorText = await graphqlResponse.text();
 					console.error('[ERROR] GraphQL Response not OK:', graphqlResponse.status, errorText);
-					return [];
+					return graphqlResponse.status >= 500 ? lastGood(cached?.data.allGithubProjects, []) : [];
 				}
 
 				const result = await graphqlResponse.json();
 				if (result.errors) {
 					console.error('GraphQL Errors:', result.errors);
 				}
+				// Partial errors (one org refusing) still carry data. No viewer
+				// at all means the query itself failed, though the status is 200.
+				if (!result.data?.viewer) return lastGood(cached?.data.allGithubProjects, []);
 
 				const projects: GitHubProject[] = [];
 
@@ -474,7 +489,7 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 				return projects;
 			} catch (error) {
 				console.error('[ERROR] Failed to fetch GitHub Projects:', error);
-				return [];
+				return lastGood(cached?.data.allGithubProjects, []);
 			}
 		}
 
@@ -504,6 +519,9 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 			organizations = await orgsResponse.json();
 		} else {
 			noteRateLimit(orgsResponse.status);
+			if (orgsResponse.status >= 500) {
+				organizations = lastGood(cached?.data.githubOrganizations, []);
+			}
 		}
 
 		// ── 2) Fire ALL independent fetches in parallel ──
@@ -520,6 +538,9 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 			// Org repos (parallel per org)
 			Promise.all(
 				organizations.map(async (org): Promise<OrganizationProjects> => {
+					const previous = cached?.data.organizationProjects?.find(
+						(p) => p.organization.login === org.login
+					)?.repositories;
 					try {
 						const reposResponse = await fetch(
 							`https://api.github.com/orgs/${org.login}/repos?sort=updated&per_page=20`,
@@ -529,23 +550,29 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 							const repositories: GitHubRepository[] = await reposResponse.json();
 							return { organization: org, repositories };
 						}
+						if (reposResponse.status >= 500) {
+							return { organization: org, repositories: lastGood(previous, []) };
+						}
 					} catch (error) {
 						console.error(`Failed to fetch repos for org ${org.login}:`, error);
+						return { organization: org, repositories: lastGood(previous, []) };
 					}
 					return { organization: org, repositories: [] };
 				})
 			),
 
 			// User repos
-			fetch('https://api.github.com/user/repos?sort=updated&per_page=10', { headers }),
+			fetch('https://api.github.com/user/repos?sort=updated&per_page=10', { headers }).catch(
+				() => new Response(null, { status: 504 })
+			),
 
 			// GraphQL projects
 			fetchGraphQLProjects(),
 
 			// PR searches (all four in parallel)
-			fetchPRSearch('type:pr state:open assignee:@me'),
-			fetchPRSearch('type:pr state:open author:@me'),
-			fetchPRSearch('type:pr state:open review-requested:@me'),
+			fetchPRSearch('type:pr state:open assignee:@me', cached?.data.assignedPRs),
+			fetchPRSearch('type:pr state:open author:@me', cached?.data.createdPRs),
+			fetchPRSearch('type:pr state:open review-requested:@me', cached?.data.reviewRequestedPRs),
 
 			// Every org's open PRs in ONE query: repeated `org:` qualifiers are
 			// OR'd by GitHub search. One request per load instead of one per
@@ -558,7 +585,8 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 						`type:pr state:open ${organizations
 							.slice(0, MAX_ORGS_IN_PR_QUERY)
 							.map((o) => `org:${o.login}`)
-							.join(' ')}`
+							.join(' ')}`,
+						cached?.data.organizationPRs
 					)
 				: Promise.resolve([] as GitHubPullRequest[]),
 
@@ -574,6 +602,9 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 			githubProjects = await userReposResponse.json();
 		} else {
 			noteRateLimit(userReposResponse.status);
+			if (userReposResponse.status >= 500) {
+				githubProjects = lastGood(cached?.data.githubProjects, []);
+			}
 		}
 
 		const copilotMetrics: OrganizationMetrics[] = copilotMetricsResults.filter(
@@ -606,7 +637,10 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 		// re-fetches GitHub on a cadence (invalidateAll every 5 min); if the data
 		// is identical, rewriting KV just burns a scarce free-tier write
 		// (1,000/day account-wide). See planning/kv-write-amplification.md.
-		if (kv && !rateLimited && JSON.stringify(cached?.data) !== JSON.stringify(data)) {
+		// With nothing cached, a failed part is an empty stand-in: don't keep it,
+		// so the next load asks GitHub again.
+		const incomplete = partFailed && !cached;
+		if (kv && !rateLimited && !incomplete && JSON.stringify(cached?.data) !== JSON.stringify(data)) {
 			try {
 				await kv.put(
 					cacheKey,
