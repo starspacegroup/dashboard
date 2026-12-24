@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import * as fc from 'fast-check';
 
 vi.mock('$lib/server/devPreview', () => ({
 	isDevPreview: () => false,
@@ -166,6 +167,77 @@ describe('dashboard page load', () => {
 		});
 		const out = await run({ fetch: f as never, kv, login });
 		expect(out.assignedPRs).toEqual([{ id: 'stale' }]);
+	});
+
+	it('keeps the last good copy of exactly the parts GitHub fails on', async () => {
+		const old = [{ id: 'old' }];
+		const oldRepos = [{ name: 'old-repo' }];
+		const oldData = {
+			githubProjects: oldRepos,
+			organizationProjects: [{ organization: org, repositories: oldRepos }],
+			allGithubProjects: old,
+			assignedPRs: old,
+			createdPRs: old,
+			reviewRequestedPRs: old,
+			organizationPRs: old,
+			githubOrganizations: [org],
+			copilotMetrics: [{ organization: 'acme', metrics: [], error: 'old' }]
+		};
+		// URL fragment to fail → the fields that request feeds.
+		const parts: Record<string, string[]> = {
+			'assignee%3A%40me': ['assignedPRs'],
+			'author%3A%40me': ['createdPRs'],
+			'review-requested%3A%40me': ['reviewRequestedPRs'],
+			'org%3Aacme': ['organizationPRs'],
+			'/user/repos': ['githubProjects'],
+			'/orgs/acme/repos': ['organizationProjects'],
+			'/copilot/metrics': ['copilotMetrics'],
+			'/graphql': ['allGithubProjects'],
+			'/user/orgs': []
+		};
+		await fc.assert(
+			fc.asyncProperty(
+				fc.subarray(Object.keys(parts), { minLength: 1 }),
+				fc.constantFrom('502', 'timeout'),
+				async (failing, how) => {
+					// A thrown org-list call is the total-failure path, tested above.
+					const broken = how === 'timeout' ? failing.filter((p) => p !== '/user/orgs') : failing;
+					const login = `partial-${++n}`;
+					const kv = fakeKv({
+						[`github-data:${login}`]: JSON.stringify({ data: oldData, timestamp: 0 })
+					});
+					const fail = () => {
+						if (how === 'timeout') throw new DOMException('timed out', 'TimeoutError');
+						return json({}, 502);
+					};
+					const out = await run({
+						kv,
+						login,
+						fetch: githubFetch(Object.fromEntries(broken.map((p) => [p, fail])))
+					});
+					const stored = JSON.parse(kv.store.get(`github-data:${login}`)!).data;
+					for (const [part, fields] of Object.entries(parts)) {
+						for (const field of fields) {
+							const before = oldData[field as keyof typeof oldData];
+							if (broken.includes(part)) {
+								expect(out[field]).toEqual(before);
+								expect(stored[field]).toEqual(before);
+							} else {
+								expect(out[field]).not.toEqual(before);
+							}
+						}
+					}
+				}
+			),
+			{ numRuns: 60 }
+		);
+	});
+
+	it('does not cache the empty stand-in when a part fails and nothing is cached', async () => {
+		const kv = fakeKv();
+		const out = await run({ kv, fetch: githubFetch({ '/search/issues': () => json({}, 502) }) });
+		expect(out.assignedPRs).toEqual([]);
+		expect(kv.put).not.toHaveBeenCalled();
 	});
 
 	it('returns empty widgets, not an error, when the fetch fails and nothing is cached', async () => {
