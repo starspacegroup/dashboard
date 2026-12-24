@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { countsLocalDays, viewerZone } from '$lib/utils/localTime';
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { browser } from '$app/environment';
 	import { get } from 'svelte/store';
@@ -79,10 +80,10 @@
 		r2: { classA: number | null; classB: number | null; storageBytes: number | null } | null;
 		pages: { builds: number } | null;
 	}
-	let overview: { zonesCount: number; pagesCount: number; workersCount: number; totals: { requests: number; bytes: number; threats: number; cachedRequests: number }; series: { date: string; requests: number; bytes: number }[]; usage: OverviewUsage } & AnalyticsFailure | null = null;
+	let overview: { bucketZone?: string; zonesCount: number; pagesCount: number; workersCount: number; totals: { requests: number; bytes: number; threats: number; cachedRequests: number }; series: { date: string; requests: number; bytes: number }[]; usage: OverviewUsage } & AnalyticsFailure | null = null;
 	let zones: { id: string; name: string; status: string; plan: string }[] = [];
 	let zoneAnalytics: {
-		series: { date: string; requests: number; bytes: number; cachedRequests: number; threats: number; pageViews: number; uniques: number }[];
+		bucketZone?: string; series: { date: string; requests: number; bytes: number; cachedRequests: number; threats: number; pageViews: number; uniques: number }[];
 		totals: { requests: number; bytes: number; cachedRequests: number; threats: number; pageViews: number; uniques: number };
 		breakdown: { statusBuckets: Record<string, number>; topCountries: { country: string; requests: number }[]; cacheStatus: { status: string; requests: number }[] } | null;
 	} | null = null;
@@ -319,8 +320,11 @@
 	})();
 
 	// ─── API ────────────────────────────────────────────
+	const zone = viewerZone();
+	// Cloudflare only keeps hours for a few days on some plans; a wider window then stays in UTC days.
+	$: daysFrom = view === 'overview' ? overview?.bucketZone : view === 'domains' ? zoneAnalytics?.bucketZone : zone;
 	async function api(action: string, params: Record<string, string> = {}, skipCache = false) {
-		const search = new URLSearchParams({ action, ...params });
+		const search = new URLSearchParams({ action, ...params, tz: zone });
 		if (skipCache) search.set('skipCache', '1');
 		const res = await fetch(`/api/cloudflare?${search}`, {
 			method: 'POST',
@@ -1106,6 +1110,7 @@
 								<span class="x-label" style="left: {t.pos}%; transform: {t.align === 'left' ? 'none' : t.align === 'right' ? 'translateX(-100%)' : 'translateX(-50%)'};">{t.label}</span>
 							{/each}
 						</div>
+						{#if !countsLocalDays(daysFrom, zone)}<div class="days-note">UTC days. Cloudflare doesn't keep hours this far back on this plan.</div>{/if}
 					</div>
 				</div>
 			{/if}
@@ -1539,6 +1544,10 @@
 	}
 	.tt-date { font-weight: 700; color: var(--text-primary); font-size: 0.6rem; margin-bottom: 0.1rem; }
 	.tt-val { color: var(--text-primary); font-weight: 700; font-variant-numeric: tabular-nums; }
+	.days-note {
+		font-size: 0.7rem;
+		color: var(--text-secondary);
+	}
 	.chart-xaxis {
 		position: relative;
 		height: 1.1rem;

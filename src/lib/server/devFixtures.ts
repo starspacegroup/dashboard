@@ -11,6 +11,7 @@
  * Names are deliberately obvious placeholders (`dev-preview`, `example.com`) so
  * a screenshot of the preview can never be mistaken for someone's real account.
  */
+import { dayInZone, parseZone } from '$lib/utils/localTime';
 
 /**
  * Small deterministic PRNG (mulberry32). Seeded per series so each chart keeps
@@ -47,8 +48,8 @@ function series(seed: number, days: number, base: number, spread: number): numbe
 }
 
 /** ISO dates (YYYY-MM-DD) for the last `days` days, oldest first, ending today. */
-function dateRange(days: number): string[] {
-	const today = new Date();
+function dateRange(days: number, zone = 'UTC'): string[] {
+	const today = new Date(`${dayInZone(Date.now(), zone)}T12:00:00Z`);
 	const out: string[] = [];
 	for (let i = days - 1; i >= 0; i--) {
 		const d = new Date(today);
@@ -400,13 +401,18 @@ export function devAnalyticsResponse(action: string | null, url: URL): unknown |
 		};
 	}
 
+	if (action === 'domains') {
+		const id = url.searchParams.get('propertyId');
+		return { domains: id === '000000001' ? ['docs.example.com'] : id === '000000002' ? ['staging.example.net'] : [] };
+	}
+
 	if (action === 'report') {
 		const requested = (url.searchParams.get('metrics') || 'sessions,totalUsers')
 			.split(',')
 			.map((m) => m.trim())
 			.filter(Boolean);
 		const days = Math.min(365, Math.max(1, parseInt(url.searchParams.get('days') || '7', 10)));
-		const dates = dateRange(days);
+		const dates = dateRange(days, parseZone(url.searchParams.get('tz')) ?? 'UTC');
 		const byMetric = new Map(requested.map((m) => [m, gaMetricSeries(m, days)]));
 
 		const rows = dates.map((date, i) => {
@@ -433,7 +439,7 @@ export function devAnalyticsResponse(action: string | null, url: URL): unknown |
 				: sum;
 		}
 
-		return { rows, totals, metrics: requested, days };
+		return { rows, totals, metrics: requested, days, bucketZone: parseZone(url.searchParams.get('tz')) ?? 'UTC' };
 	}
 
 	if (action === 'realtime') {
@@ -479,7 +485,8 @@ function windowDays(url: URL): number {
 /** Answer a Cloudflare API call from fixtures. `null` means "not a fixture action". */
 export function devCloudflareResponse(action: string | null, url: URL): unknown | null {
 	const days = windowDays(url);
-	const dates = dateRange(days);
+	const tz = parseZone(url.searchParams.get('tz')) ?? 'UTC';
+	const dates = dateRange(days, tz);
 
 	switch (action) {
 		case 'verify':
@@ -539,6 +546,7 @@ export function devCloudflareResponse(action: string | null, url: URL): unknown 
 			const sum = (a: number[]) => a.reduce((x, y) => x + y, 0);
 
 			return {
+				bucketZone: tz,
 				series: dates.map((date, i) => ({
 					date,
 					requests: requests[i],
@@ -794,15 +802,19 @@ export function devNebulaKitResponse(action: string | null, url: URL): unknown |
 	if (action !== 'summary') return null;
 
 	const days = nkWindow(url);
+	const tz = parseZone(url.searchParams.get('tz'));
 	const dates = dateRange(days);
 	const views = series(31, days, 820, 260);
 	const signedIn = views.map((v, i) => Math.round(v * (0.12 + 0.04 * rng(40 + i)())));
 	const now = new Date();
 	const hourKey = (d: Date) => d.toISOString().slice(0, 13);
-	const hourly = Array.from({ length: 24 }, (_, i) => {
-		const d = new Date(now.getTime() - (23 - i) * 3_600_000);
+	// Like a current site: asked with a zone, a wider window also carries the hours to build its days from.
+	const hours = tz && days > 1 ? (days + 1) * 24 : 24;
+	const hourly = Array.from({ length: hours }, (_, i) => {
+		const d = new Date(now.getTime() - (hours - 1 - i) * 3_600_000);
 		const r = rng(50 + i)();
-		const v = Math.round(18 + r * 40 + (d.getUTCHours() > 13 && d.getUTCHours() < 22 ? 25 : 0));
+		const busy = Math.round(18 + r * 40 + (d.getUTCHours() > 13 && d.getUTCHours() < 22 ? 25 : 0));
+		const v = days > 1 ? Math.round((views[days - 1 - Math.min(days - 1, Math.floor((hours - 1 - i) / 24))] / 24) * (0.5 + r)) : busy;
 		return { hourKey: hourKey(d), views: v, signedIn: Math.round(v * 0.14) };
 	});
 	const scale = days / 7;
@@ -843,6 +855,7 @@ export function devNebulaKitResponse(action: string | null, url: URL): unknown |
 		site: DEV_NK_SITE,
 		generatedAt: now.toISOString(),
 		trafficWindow: days,
+		bucketZone: tz ?? 'UTC',
 		trafficNowHour: hourKey(now),
 		stats: {
 			totalUsers: 1_284,
@@ -856,7 +869,7 @@ export function devNebulaKitResponse(action: string | null, url: URL): unknown |
 		},
 		traffic: {
 			daily: dates.map((day, i) => ({ day, views: views[i], signedIn: signedIn[i] })),
-			hourly: days === 1 ? hourly : [],
+			hourly: days === 1 || tz ? hourly : [],
 			byPath: paths,
 			topContent: [
 				{ contentId: 'c1', views: Math.round(640 * scale), title: 'Shipping on Cloudflare in a weekend', path: '/blog/shipping-on-cloudflare' },
@@ -1002,6 +1015,7 @@ const DEV_WIDGETS = [
 		size: { width: 0, height: 520 },
 		config: { nebulakit: { siteId: 'dev-preview-site', view: 'overview', days: 7 } }
 	},
+	{ id: 'dev-stats-summary', type: 'stats-summary', title: 'Stats Summary', section: 3, order: 5, size: { width: 0, height: 420 } },
 	{ id: 'dev-gh-projects', type: 'github-projects', title: 'GitHub Projects', section: 3, order: 2, size: { width: 0, height: 420 } },
 	{ id: 'dev-gh-prs', type: 'github-pull-requests', title: 'Pull Requests', section: 3, order: 3, size: { width: 0, height: 420 } },
 	{ id: 'dev-org-projects', type: 'organization-projects', title: 'Organization Projects', section: 3, order: 4, size: { width: 0, height: 420 } }

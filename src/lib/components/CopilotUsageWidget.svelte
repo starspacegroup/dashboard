@@ -95,7 +95,8 @@
 	$: topLanguages = latestMetrics?.copilot_ide_code_completions?.languages?.slice(0, 5) || [];
 
 	function formatDate(dateStr: string): string {
-		const date = new Date(dateStr);
+		// A bare date parses as UTC midnight, which is the day before west of Greenwich.
+		const date = new Date(`${dateStr.slice(0, 10)}T00:00:00`);
 		return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 	}
 

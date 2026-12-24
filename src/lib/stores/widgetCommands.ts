@@ -26,7 +26,8 @@ const kindWords: Record<Widget['type'], string> = {
 	nebulakit: 'nebulakit sites',
 	spotify: 'spotify music',
 	'internet-health': 'internet health',
-	'spacetime-clock': 'clock time'
+	'spacetime-clock': 'clock time',
+	'stats-summary': 'stats summary analytics cloudflare nebulakit overview'
 };
 
 /** The words a live title shows (segments joined), or '' */

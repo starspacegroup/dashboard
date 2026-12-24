@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { dayInZone, nebulakitDays, viewerZone } from '$lib/utils/localTime';
+	import { shiftDay } from '$lib/utils/siteBoard';
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { browser } from '$app/environment';
 	import { get } from 'svelte/store';
@@ -99,6 +101,8 @@
 	$: stats = summary?.stats ?? null;
 	$: usage = summary?.usage ?? null;
 	$: hourly = days === 1;
+	const zone = viewerZone();
+	$: localDays = nebulakitDays(summary, zone);
 	$: viewRows = traffic ? (hourly ? traffic.hourly : traffic.daily) : [];
 	$: totalViews = viewRows.reduce((sum, r) => sum + r.views, 0);
 	$: signedInViews = viewRows.reduce((sum, r) => sum + r.signedIn, 0);
@@ -125,21 +129,22 @@
 	$: chartColor = metricColor(view === 'usage' ? 'requests' : 'views');
 	$: chartData = (() => {
 		if (view === 'usage' && usage) {
-			return fillDays(usage.days.map((d) => ({ key: d.day, value: d.requests })), 30);
+			// Cloudflare's daily limits reset at 00:00 UTC, so usage stays on UTC days.
+			return fillDays(usage.days.map((d) => ({ key: d.day, value: d.requests })), 30, 'UTC');
 		}
 		if ((view === 'overview' || view === 'traffic') && traffic) {
 			if (hourly) return fillHours(traffic.hourly.map((h) => ({ key: h.hourKey, value: h.views })), summary?.trafficNowHour ?? '');
-			return fillDays(traffic.daily.map((d) => ({ key: d.day, value: d.views })), days);
+			return fillDays(localDays.daily.map((d) => ({ key: d.day, value: d.views })), days, localDays.local ? zone : 'UTC');
 		}
 		return [] as { label: string; value: number }[];
 	})();
 
 	/** Dense daily series ending today: quiet days draw as zero, not as a gap. */
-	function fillDays(rows: { key: string; value: number }[], n: number) {
+	function fillDays(rows: { key: string; value: number }[], n: number, inZone: string) {
 		const byKey = new Map(rows.map((r) => [r.key, r.value]));
 		const out: { label: string; value: number }[] = [];
 		for (let i = n - 1; i >= 0; i--) {
-			const key = new Date(Date.now() - i * 86_400_000).toISOString().slice(0, 10);
+			const key = shiftDay(dayInZone(Date.now(), inZone), -i);
 			out.push({ label: key, value: byKey.get(key) ?? 0 });
 		}
 		return out;
@@ -257,7 +262,7 @@
 	// ─── API ────────────────────────────────────────────
 	async function api(skipCache = false): Promise<Summary> {
 		if (!site) throw new Error('No site selected.');
-		const search = new URLSearchParams({ action: 'summary', days: String(days) });
+		const search = new URLSearchParams({ action: 'summary', days: String(days), tz: zone });
 		if (skipCache) search.set('skipCache', '1');
 		const res = await fetch(`/api/nebulakit?${search}`, {
 			method: 'POST',
@@ -502,6 +507,7 @@
 									<span class="x-label" style="left: {t.pos}%; transform: {t.align === 'left' ? 'none' : t.align === 'right' ? 'translateX(-100%)' : 'translateX(-50%)'};">{t.label}</span>
 								{/each}
 							</div>
+							{#if !hourly && !localDays.local}<div class="days-note">UTC days. Update this site's NebulaKit for yours.</div>{/if}
 						</div>
 					</div>
 				{:else}
@@ -1022,6 +1028,10 @@
 	}
 	.tt-date { font-weight: 700; color: var(--text-primary); font-size: 0.6rem; margin-bottom: 0.1rem; }
 	.tt-val { color: var(--text-primary); font-weight: 700; font-variant-numeric: tabular-nums; }
+	.days-note {
+		font-size: 0.7rem;
+		color: var(--text-secondary);
+	}
 	.chart-xaxis {
 		position: relative;
 		height: 1.1rem;

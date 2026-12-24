@@ -114,7 +114,7 @@ rather than silently emptying the list.
 ### API Routes
 - `/api/weather` - Weather data from Open-Meteo with server-side caching (`src/lib/server/weatherCache.ts`). The `zip` param is trimmed and cut to 100 characters (a blank one counts as absent), like `/api/geocode`'s query
   A failed place-name lookup ("Unknown Location") or sun-time lookup (zeroed sunrise) is never cached — it would stick for the 24h TTL; the next request retries. While the sun lookup is down the answer still carries rough 06:00–18:00 sun times for that day (`withSunFallback`), never 1970.
-- `/api/weather/preview` - Current conditions only, for the command palette's place preview (one small Open-Meteo call instead of the full forecast). Needs a signed-in session (401 otherwise); `lat`/`lon` must both be present and in range (400 otherwise). One quick retry, then 502; failures are never cached. Answers are cached 10 min per coordinate rounded to two decimals, at most 200 entries (oldest write evicted first)
+- `/api/weather/preview` - Current conditions plus today's high/low from one small Open-Meteo call instead of the full forecast. Built for the command palette's place preview, but nothing in the app calls it now (the palette draws the full weather widget from `/api/weather`). Needs a signed-in session (401 otherwise); `lat`/`lon` must both be present and in range (400 otherwise). One quick retry, then 502; failures are never cached. Answers are cached 10 min per coordinate rounded to two decimals, at most 200 entries (oldest write evicted first)
 - `/api/geocode` - Location geocoding; the query is trimmed and cut to 100 characters before it goes upstream
 - `/api/crypto` - CoinGecko proxy (`?action=search|price|chart`). Every text param (`q`, `coinId`, `vs`, `days`) is trimmed and cut to 100 characters, and a blank one counts as absent. A `price` for a coin or currency CoinGecko doesn't return answers 404 (never a cached price of 0); ids and currencies are matched in lowercase. Every upstream call has an 8s timeout (a hung CoinGecko answers 500, not a stuck request) and the 5-min in-memory cache holds at most 500 entries, oldest write evicted first, because search keys are whatever users type
 - `/api/analytics` and `/api/cloudflare` send every upstream call through a local `fetchWithTimeout` (12s), so a hung Google or Cloudflare answers 500 instead of a stuck request. New upstream calls in those routes must use it, not bare `fetch`. `/api/cloudflare` also reads every upstream body through `readJson`, so an HTML outage page answers a plain "unreadable (HTTP 502)" reason, not a JSON parse error. Both keep their response cache at 200 entries at most (oldest write evicted first) — write through `setCache`, never `cache.set` directly
@@ -131,6 +131,64 @@ rather than silently emptying the list.
     3. Aggregations differ per dataset: `queueBacklogAdaptiveGroups` exposes **`avg`** only (no `max`).
     4. Free zones cap `httpRequestsAdaptiveGroups` at a **1-day** range; `fetchZoneBreakdown` retries with a 24h window and returns `windowDays` so the client can say so.
   - Verify query changes against the live schema before shipping — the datasets are introspectable (`{ __schema { types { name } } }`, `AccountKvStorageAdaptiveGroupsDimensions`, …).
+
+### Crypto widget: never one coin's number under another's name
+`CryptoWidget.svelte` holds each price and chart with the coin, currency (and timeframe) it was asked for
+(`utils/taggedAnswer.ts`, property-tested). A late answer is dropped, and a number with no answer for the
+current selection shows as "—", never 0. A failed refresh keeps the last good value for the same selection;
+a chart that has none shows Retry. A coin picked from search saves `coinName`/`coinSymbol` in its config.
+
+### Stats Summary widget (the Sites board)
+`StatsSummaryWidget.svelte` is one ranked list of **every site** the dashboard can see, one row per site, with a
+trend graph, the traffic total, and a "busier lately" chip. It has no connection of its own: it reads the
+NebulaKit site pool, every key in the Cloudflare pool (accounts → zones → zone analytics) and the Google
+Analytics connection (properties → report). **Only sites that already have a widget get a row** (a NebulaKit widget's
+site, a Google Analytics widget's property); a Cloudflare domain is fetched and shown only when it holds one of those
+sites, so a 100-zone account adds no rows of its own. Only the window (24h/7d/30d)
+and sort (Traffic / Trending / A–Z) are saved, in `config.statsSummary`.
+- **Merging** (`utils/siteBoard.ts`, `mergeSites`): the same site seen by several sources becomes one row. Parts
+  meet on a domain: a NebulaKit host inside a Cloudflare zone (`preview.example.com` in `example.com`) joins that
+  zone; a GA property joins by its real domain, read from its web data streams (`/api/analytics?action=domains`, `defaultUri`; best effort, 10-min cache), falling back to a domain found in its *name*. Two sites inside one
+  zone stay separate rows. Wrong merges are worse than none, so anything unsure stays its own row.
+- **Rolled up from the existing widget instances**: a NebulaKit widget claims its site, a Google Analytics widget its
+  property, a Cloudflare widget its account's domains (those a claimed site lives in) or the one domain its `zoneId`
+  is set to. A card jumps to the widget behind it, and each source block on it to that source's widget.
+- **One fetch serves 7d and 30d**: daily sources are always fetched over 30 days (zero days filled in, `fillDays`) and
+  the 7-day view is cut from that copy (`trimDays`), so switching windows is instant and never refetches. 24h is its own
+  copy (NebulaKit is hourly there). NebulaKit's top page/source/country cover the whole 30 days and say so in a shorter view.
+- **Tiles** (one per site; tap to expand, ↗ to open the widget): the site, a headline number, a trend graph and a chip per source; expanded, one block per source with its own
+  total and up to 3 facts (`factsOf`/`sourceBlocks`): NebulaKit signed-in share + top page/source/country, Analytics
+  page views + pages/session, Cloudflare bandwidth + cached share + threats. Facts are sums of per-day `extra`
+  series, so they survive the top-up; NebulaKit's tops only come from a whole-window fetch, refreshed when over 6h old.
+- **One number per row, never summed across sources**: people-counts beat sessions beat raw requests (bots
+  included), `views` > `sessions` > `requests`. Bars are sized only against rows that count the same thing.
+- **Trend** (`trendOf`): the last quarter of the window against the rest, as *rates*. `hot` is at least +50%, `new`
+  is traffic where there was ~none, and under 10 recent events it reads as flat so tiny sites don't swing. The
+  24h window is hourly for NebulaKit only (Cloudflare/GA are daily, so they show a total and no trend there).
+- **Fetching**: rows appear as each source lists its sites, numbers fill in through a 5-wide queue; a newer
+  refresh (window change, connection change, 5 min while visible) cancels the old one by generation number. The
+  routes' 5-min caches keep repeat cost low. A source that needs reconnecting shows one note and its sites are left out.
+- **Local copy** (`utils/boardCache.ts`, localStorage `dashboard-stats-board`, per window, not synced, cleared on account switch):
+  names, domains and traffic series only, never a token. The board paints from it at once; a copy under 3 minutes old
+  (and from the same connections) skips the fetch. Otherwise daily series are topped up, not refetched: settled days are
+  kept and only the last 3 days (plus the copy's age) are requested, because GA and Cloudflare can revise their latest
+  days. Needs dated series (`dates`/`from`; `tailDays`, `spliceSeries`); NebulaKit's 24h hourly series is always full.
+- The arithmetic is pure and property-tested; the component only fetches and draws.
+
+### Graph days are the viewer's (`utils/localTime.ts`)
+Every traffic graph buckets days and hours in the browser's zone. Sources count in their own zones, so each API takes
+`?tz=` and builds local days from hourly counts; never slice a `toISOString()` for a day key.
+- **NebulaKit**: the proxy forwards `tz`; a current site answers with `bucketZone` and UTC-hour counters
+  (`nebulakitDays`). An older site only has UTC days, and the graph says so.
+- **Google Analytics**: counts in the property's zone. When it differs, `dateHour` rows are regrouped (`utils/gaLocal.ts`);
+  rates are weighted by sessions. User counts can't be rebuilt from hours and keep property days (`propertyDayMetrics`).
+- **Cloudflare**: zone and overview series use `httpRequests1hGroups`; a plan that doesn't keep hours that far back
+  falls back to UTC days (`bucketZone: 'UTC'`, noted under the chart). Unique visitors stay per UTC day. Workers series
+  regroup `datetimeHour`.
+- **Stays UTC on purpose**: limit meters and NebulaKit's usage chart (Cloudflare resets limits at 00:00 UTC). Copilot
+  metrics only exist per UTC day.
+- The Sites board flags a series counted in other days (`foreignDays`), never tops it up, and drops a local copy made
+  in another zone. Weather graphs follow the weather location's clock.
 
 ### Spacetime Clock widget
 `SpacetimeClockWidget.svelte` draws the two rings of <https://clock.starspace.group> for the widget's own
@@ -149,7 +207,7 @@ rest follows the theme.
 - **Cloudflare uses a named key pool, not a single token.** `src/lib/stores/cloudflareCredentials.ts` holds `{ id, label, token }[]` (persisted to `dashboard-cloudflare-credentials`); each Cloudflare widget's `config.cloudflare.credentialId` selects which key it uses (unset → first/"Default" key for back-compat), and its `accountId` picks the account — so multiple widgets can share a key or each use a different one. Key + account are managed in `CloudflareWidgetSettings.svelte` (a standard widget-frame gear panel driven by the `cloudflareSettings` store + a global instance in `+layout.svelte`, mirroring the Weather widget), NOT an in-widget modal. The legacy single-token store `dashboard-cloudflare-connection` (`cloudflareConnection`) is kept only for one-time migration into the pool.
 - **NebulaKit mirrors the Cloudflare key pool.** `src/lib/stores/nebulakitSites.ts` holds `{ id, label, url, token }[]` (persisted to `dashboard-nebulakit-sites`); each NebulaKit widget's `config.nebulakit.siteId` selects a site (unset → first site, `''` → explicitly none). Sites are managed in `NebulaKitWidgetSettings.svelte` (gear panel driven by the `nebulakitSettings` store, global instance in `+layout.svelte`), which verifies a token through `/api/nebulakit?action=verify` before saving it and offers a per-site "replace token" for when the owner rotates it.
 - **One-click connect (`/connect/nebulakit`).** A NebulaKit site's Admin → Analytics button sends the owner to `/connect/nebulakit#site=<origin>&token=<stats token>&name=<name>` — fragment on purpose, so the token never reaches a server log or Referer. The page (`+page.svelte`, client-only; `+page.server.ts` only sets `Referrer-Policy: no-referrer` + `no-store`) runs `takeFragment` (`$lib/utils/nebulakitConnect.ts`) first thing: parse, `history.replaceState` to strip the hash, keep the value in memory + `sessionStorage` (survives the sign-in trip via `/signin?next=/connect/nebulakit`; `safeNext` is an exact allow-list, so `next` is never an open redirect; expires after 10 min, cleared on confirm/cancel/error). It never connects on load: it verifies via `/api/nebulakit?action=verify`, then waits for the **Confirm** click. Confirm waits for `syncReady()` (first pull) so a newer remote snapshot can't overwrite the write, de-dupes by origin (existing → token replaced), adds a widget through `newWidget()` (the same builder `WidgetPicker` uses), `flushSync()`s, then goes to `/`. Origin rules live in `$lib/utils/siteOrigin.ts` and are shared with the proxy — change them there, not in either caller; the link additionally requires https (`httpsOnly`). Names are stripped of control/bidi/zero-width characters and capped at 80 code points, and rendered as text only. A manual paste form on the same page covers sites without the button.
-- Pulls on load / tab focus / 60s interval; pushes debounced (2s) after changes; last-write-wins by timestamp. Both the sync pull and the page's 5-min `invalidateAll` only run while the tab is visible — a backgrounded tab must not spend GitHub rate limit or KV writes on data nobody is looking at
+- Pulls on load / tab focus / 60s interval; pushes debounced (2s) after changes; last-write-wins by timestamp. `markDirty` also writes `dashboard-sync-unsent-at`, cleared when the server confirms: a change cut off by a closed tab or a failed request is sent by the next pull or page load, unless the server holds a newer one. A browser that has never synced always takes the server's state. Both the sync pull and the page's 5-min `invalidateAll` only run while the tab is visible — a backgrounded tab must not spend GitHub rate limit or KV writes on data nobody is looking at
 - Stores dispatch a `dashboard-state-changed` window event after writing synced localStorage keys — anything that writes those keys must dispatch it
 - KV binding is defined in `wrangler.toml`; `platformProxy` in `svelte.config.js` emulates it during `npm run dev` (data persisted under `.wrangler/`)
 - ⚠️ **KV write budget:** this sync path (plus the GitHub cache below) makes Dashboard ~88% of the account's KV writes and the trigger for Cloudflare's "approaching KV daily operation limit" alerts — free KV allows only **1,000 writes/day**. Keep pushes coalesced/change-gated; prefer D1 for frequently-mutated per-user state. See `ROADMAP.md` → "KV write-quota pressure".
@@ -177,7 +235,7 @@ rest follows the theme.
 `npm run dev` skips GitHub sign-in: `src/lib/server/devPreview.ts` hands out a
 fake session, `devHandle.ts` answers the credential-gated APIs from
 `devFixtures.ts`, and the dashboard opens on a seeded layout with one widget of
-every type — **all fifteen carrying sample data**. A `DEV PREVIEW · SAMPLE DATA`
+every type — **all sixteen carrying sample data**. A `DEV PREVIEW · SAMPLE DATA`
 badge sits in the header the whole time.
 
 - **Getting in:** on a loopback host the preview is just on, no click. Anywhere

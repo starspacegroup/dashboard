@@ -98,6 +98,12 @@
 			icon: '🌌'
 		},
 		{
+			type: 'stats-summary',
+			title: 'Stats Summary',
+			description: 'Every site from NebulaKit, Cloudflare and Analytics in one ranked list, with what is busy right now',
+			icon: '🧮'
+		},
+		{
 			type: 'spotify',
 			title: 'Spotify',
 			description: 'Now playing on the connected Spotify account',

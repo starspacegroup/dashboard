@@ -31,6 +31,10 @@ const SYNCED_KEYS = [
 
 const LOCAL_META_KEY = 'dashboard-sync-updated-at';
 const LOCAL_USER_KEY = 'dashboard-sync-user';
+// When the newest local change that the server has not confirmed was made.
+// It outlives the tab, so a change cut off by a closed tab or a failed request
+// is still sent on a later pull or page load.
+const LOCAL_UNSENT_KEY = 'dashboard-sync-unsent-at';
 const PUSH_DEBOUNCE_MS = 2000;
 const PULL_INTERVAL_MS = 60 * 1000;
 
@@ -38,6 +42,7 @@ let started = false;
 let syncAvailable = true; // set false on 501 (KV not configured) or 401
 let pushTimer: ReturnType<typeof setTimeout> | null = null;
 let pushPending = false;
+let sending = false;
 let applyingRemote = false;
 // Serialized snapshot of the last state we pushed (or just pulled+applied).
 // Guards against redundant KV writes when a `dashboard-state-changed` event
@@ -53,6 +58,16 @@ function localUpdatedAt(): number {
 	const raw = localStorage.getItem(LOCAL_META_KEY);
 	const n = raw ? parseInt(raw, 10) : 0;
 	return Number.isFinite(n) ? n : 0;
+}
+
+function unsentAt(): number {
+	const n = parseInt(localStorage.getItem(LOCAL_UNSENT_KEY) ?? '', 10);
+	return Number.isFinite(n) ? n : 0;
+}
+
+/** Forget the unsent change, unless a newer one was made since `at` was read. */
+function clearUnsent(at: number) {
+	if (unsentAt() === at) localStorage.removeItem(LOCAL_UNSENT_KEY);
 }
 
 function snapshot(): Record<string, string | null> {
@@ -119,6 +134,8 @@ function applySnapshot(state: Record<string, string | null>) {
 
 async function pull() {
 	if (!syncAvailable || pushPending) return;
+	// Read before the request: a change made while it runs has its own push.
+	const unsent = unsentAt();
 	try {
 		const res = await fetch('/api/dashboard-state');
 		if (res.status === 501 || res.status === 401) {
@@ -140,9 +157,16 @@ async function pull() {
 			return;
 		}
 
-		if (data.updatedAt > localUpdatedAt()) {
+		// Last write wins, by when each change was made. A browser that has never
+		// synced holds only defaults, so it never beats what the server has.
+		if (unsent > data.updatedAt && localUpdatedAt() > 0) {
+			if (!sending) await push();
+		} else if (data.updatedAt > localUpdatedAt()) {
 			applySnapshot(data.state);
 			localStorage.setItem(LOCAL_META_KEY, String(data.updatedAt));
+			localStorage.removeItem(LOCAL_UNSENT_KEY);
+		} else {
+			clearUnsent(unsent);
 		}
 	} catch {
 		// network hiccup — try again next cycle
@@ -154,11 +178,16 @@ async function push() {
 	pushPending = false;
 
 	// Nothing actually changed since the last push/pull? Don't burn a KV write.
+	const unsent = unsentAt();
 	const state = snapshot();
 	const stateStr = JSON.stringify(state);
-	if (stateStr === lastPushedState) return;
+	if (stateStr === lastPushedState) {
+		clearUnsent(unsent);
+		return;
+	}
 
 	const updatedAt = Date.now();
+	sending = true;
 	try {
 		const res = await fetch('/api/dashboard-state', {
 			method: 'PUT',
@@ -174,13 +203,17 @@ async function push() {
 			if (data.ok) {
 				lastPushedState = stateStr;
 				localStorage.setItem(LOCAL_META_KEY, String(updatedAt));
+				clearUnsent(unsent);
 			} else if (data.conflict) {
 				// Remote is newer than us — pick it up
+				sending = false;
 				await pull();
 			}
 		}
 	} catch {
-		// network hiccup — the next markDirty will retry
+		// network hiccup — the next pull sends it again
+	} finally {
+		sending = false;
 	}
 }
 
@@ -191,6 +224,7 @@ async function push() {
 export function markDirty() {
 	if (!browser || !started || !syncAvailable || applyingRemote) return;
 	pushPending = true;
+	localStorage.setItem(LOCAL_UNSENT_KEY, String(Date.now()));
 	if (pushTimer) clearTimeout(pushTimer);
 	pushTimer = setTimeout(() => void push(), PUSH_DEBOUNCE_MS);
 }
@@ -205,13 +239,14 @@ function clearLocalState() {
 		localStorage.removeItem(key);
 	}
 	localStorage.removeItem(LOCAL_META_KEY);
+	localStorage.removeItem(LOCAL_UNSENT_KEY);
 	lastPushedState = ''; // different user — forget the previous account's snapshot
 
 	// Per-widget weather caches hold the previous user's locations
 	const stale: string[] = [];
 	for (let i = 0; i < localStorage.length; i++) {
 		const key = localStorage.key(i);
-		if (key && key.startsWith('dashboard-weather-data')) stale.push(key);
+		if (key && (key.startsWith('dashboard-weather-data') || key === 'dashboard-stats-board')) stale.push(key);
 	}
 	stale.forEach((k) => localStorage.removeItem(k));
 
@@ -263,6 +298,11 @@ export function startSync(currentUserId: string): () => void {
 		document.removeEventListener('visibilitychange', onVisible);
 		window.removeEventListener('dashboard-state-changed', onChanged);
 		if (pushTimer) clearTimeout(pushTimer);
+		pushTimer = null;
+		// A change still waiting out its debounce must not be dropped, and
+		// `pushPending` must not stay set — pull() skips while it is, so a
+		// restarted sync would never pull until the next edit.
+		if (pushPending) void push();
 	};
 }
 

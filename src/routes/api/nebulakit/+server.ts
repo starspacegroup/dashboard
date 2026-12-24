@@ -3,6 +3,7 @@ import { dev } from '$app/environment';
 import { resolveHost } from '$lib/server/resolveHost';
 import { isBlockedHost, isLocalhost, siteOrigin } from '$lib/utils/siteOrigin';
 import type { RequestHandler } from './$types';
+import { parseZone } from '$lib/utils/localTime';
 
 /**
  * Server-side proxy for a NebulaKit site's stats API.
@@ -86,12 +87,14 @@ function clampDays(raw: string | null): number {
 	return WINDOWS.includes(n) ? n : 7;
 }
 
-async function fetchSummary(origin: string, token: string, days: number): Promise<unknown> {
+async function fetchSummary(origin: string, token: string, days: number, zone: string | null = null): Promise<unknown> {
 	const controller = new AbortController();
 	const timer = setTimeout(() => controller.abort(), FETCH_TIMEOUT);
 	let res: Response;
 	try {
-		res = await fetch(`${origin}/api/stats/summary?window=${days}`, {
+		// A current NebulaKit answers `tz` with hourly counts to build local days from; an older one ignores it.
+		const tz = zone ? `&tz=${encodeURIComponent(zone)}` : '';
+		res = await fetch(`${origin}/api/stats/summary?window=${days}${tz}`, {
 			headers: { Authorization: `Bearer ${token}`, Accept: 'application/json' },
 			signal: controller.signal,
 			// A redirect could carry the token to an address the host check never saw.
@@ -164,7 +167,8 @@ export const POST: RequestHandler = async ({ url, request, locals }) => {
 	const days = clampDays(url.searchParams.get('days'));
 	const skipCache = url.searchParams.get('skipCache') === '1';
 	// Scoped by token suffix so two sites (or two tokens) never share an entry.
-	const cacheKey = `${origin}|${token.slice(-8)}|${action}|${days}`;
+	const zone = parseZone(url.searchParams.get('tz'));
+	const cacheKey = `${origin}|${token.slice(-8)}|${action}|${days}|${zone}`;
 
 	try {
 		if (action === 'verify') {
@@ -177,7 +181,7 @@ export const POST: RequestHandler = async ({ url, request, locals }) => {
 				const cached = getCached(cacheKey);
 				if (cached) return json(cached);
 			}
-			const summary = await fetchSummary(origin, token, days);
+			const summary = await fetchSummary(origin, token, days, zone);
 			setCache(cacheKey, summary);
 			return json(summary);
 		}

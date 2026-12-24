@@ -1,4 +1,5 @@
 <script lang="ts">
+	import { countsLocalDays, viewerZone } from '$lib/utils/localTime';
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { browser } from '$app/environment';
 	import { get } from 'svelte/store';
@@ -105,6 +106,8 @@
 
 	// Report data
 	let rows: Record<string, string | number>[] = [];
+	const zone = viewerZone();
+	let daysNote = '';
 	let totals: Record<string, number> = {};
 	let realtimeUsers = 0;
 
@@ -432,7 +435,8 @@
 				action: 'report',
 				propertyId,
 				metrics: selectedMetrics.join(','),
-				days: String(days)
+				days: String(days),
+				tz: zone
 			});
 			if (skipCache) params.set('skipCache', '1');
 
@@ -452,6 +456,11 @@
 			const data = await res.json();
 			rows = data.rows ?? [];
 			totals = data.totals ?? {};
+			daysNote = !countsLocalDays(data.bucketZone, zone)
+				? "Days are the Analytics property's time zone."
+				: data.propertyDayMetrics?.length
+					? "User counts use the Analytics property's days."
+					: '';
 			await tick();
 			measureChart();
 		} catch (e) {
@@ -1008,6 +1017,7 @@
 						>{tick.label}</span>
 					{/each}
 				</div>
+				{#if daysNote}<div class="days-note">{daysNote}</div>{/if}
 					</div>
 				</div>
 			{:else}
@@ -1624,6 +1634,10 @@
 	}
 
 	/* ─── X-axis ─── */
+	.days-note {
+		font-size: 0.7rem;
+		color: var(--text-secondary);
+	}
 	.x-axis {
 		position: relative;
 		height: 1.1rem;

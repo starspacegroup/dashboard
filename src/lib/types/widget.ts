@@ -1,6 +1,6 @@
 export interface Widget {
 	id: string;
-	type: 'weather' | 'traffic' | 'calendar' | 'github' | 'organization-projects' | 'github-projects' | 'github-pull-requests' | 'data-table' | 'copilot-usage' | 'crypto' | 'google-analytics' | 'cloudflare' | 'nebulakit' | 'spotify' | 'internet-health' | 'spacetime-clock';
+	type: 'weather' | 'traffic' | 'calendar' | 'github' | 'organization-projects' | 'github-projects' | 'github-pull-requests' | 'data-table' | 'copilot-usage' | 'crypto' | 'google-analytics' | 'cloudflare' | 'nebulakit' | 'spotify' | 'internet-health' | 'spacetime-clock' | 'stats-summary';
 	title: string;
 	section: number; // Which section this widget belongs to
 	order: number; // Order within the section
@@ -28,6 +28,8 @@ export interface WidgetConfig {
 		coinId: string; // CoinGecko coin ID (e.g., 'bitcoin')
 		vsCurrency: string; // Target currency (e.g., 'usd')
 		days: number; // Chart timeframe in days (1, 7, 30, 90, 365)
+		coinName?: string;
+		coinSymbol?: string;
 	};
 	analytics?: {
 		propertyId: string; // GA4 property ID (numeric)
@@ -62,6 +64,10 @@ export interface WidgetConfig {
 		zoneId?: string; // Last-viewed zone in the Domains tab
 		days?: number; // Analytics window in days (1, 7, 14, 30)
 		plan?: 'free' | 'paid'; // Which limit tier drives the usage meters
+	};
+	statsSummary?: {
+		days?: number; // Window in days (1, 7, 30)
+		sort?: 'traffic' | 'trending' | 'name';
 	};
 	nebulakit?: {
 		siteId?: string; // Which saved NebulaKit site (nebulakitSites) this widget shows; '' = explicitly none
