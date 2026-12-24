@@ -2,6 +2,9 @@
 	import { onMount } from 'svelte';
 	import { setLiveTitle } from '$lib/stores/liveTitles';
 	import { clockMinute } from '$lib/stores/clock';
+	import type { Widget } from '$lib/types/widget';
+
+	export let widget: Widget;
 
 	type ViewMode = 'days' | 'months' | 'years' | 'decades';
 
@@ -41,7 +44,7 @@
 	$: todayFormatted = `(Today: ${currentYear} ${monthNames[currentMonth]} ${currentDay}${getOrdinalSuffix(currentDay)})`;
 
 	// Update the calendar widget title, client-side only (display-only, not persisted)
-	$: if (mounted) setLiveTitle('calendar-1', `Calendar ${todayFormatted}`);
+	$: if (mounted) setLiveTitle(widget.id,`Calendar ${todayFormatted}`);
 
 	function isSameDay(a: Date, b: Date): boolean {
 		return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
