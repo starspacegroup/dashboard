@@ -284,7 +284,7 @@
 								{:else if widget.type === 'traffic'}
 									<svelte:component this={widgetComponents.TrafficWidget} {widget} bind:this={settingsWidgetRefs[widget.id]} />
 								{:else if widget.type === 'calendar'}
-									<svelte:component this={widgetComponents.CalendarWidget} />
+									<svelte:component this={widgetComponents.CalendarWidget} {widget} />
 								{:else if widget.type === 'github'}
 									<svelte:component this={widgetComponents.GithubWidget} projects={data.githubProjects || []} />
 								{:else if widget.type === 'organization-projects'}
