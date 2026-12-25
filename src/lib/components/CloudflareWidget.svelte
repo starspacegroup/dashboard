@@ -10,6 +10,7 @@
 	import { cloudflareSettings } from '$lib/stores/cloudflareSettings';
 	import { revealWidget } from '$lib/utils/revealWidget';
 	import { metricColor } from '$lib/utils/metricColors';
+	import { latestOnly } from '$lib/utils/latestOnly';
 	import { computeMeter, limitsFor, WORKERS_CPU_MS_FREE, WORKERS_CPU_MS_PAID, type Meter, type PlanTier } from '$lib/cloudflare/limits';
 	import CloudflareMeters from './CloudflareMeters.svelte';
 
@@ -333,10 +334,40 @@
 		});
 		const data = await res.json();
 		if (!res.ok) {
-			if (data.code === 'reconnect_required' || res.status === 401) needsReconnect = true;
-			throw new Error(data.error || `HTTP ${res.status}`);
+			// Carried on the error, so a late 401 from a key no longer in use flags nothing.
+			const reconnect = data.code === 'reconnect_required' || res.status === 401;
+			throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { reconnect });
 		}
 		return data;
+	}
+
+	// ─── Late answers ───────────────────────────────────
+	// The tab, account, zone and timeframe can all change while a request is in
+	// flight. Only the newest request may write data, errors or the spinner.
+	const viewRequest = latestOnly();
+	const connRequest = latestOnly();
+	type Current = () => boolean;
+
+	function fail(e: unknown, fallback: string) {
+		error = e instanceof Error ? e.message : fallback;
+		needsReconnect = Boolean((e as { reconnect?: boolean } | null)?.reconnect);
+	}
+
+	async function run(work: (current: Current) => Promise<void>) {
+		const current = viewRequest();
+		loading = true;
+		error = '';
+		needsReconnect = false;
+		try {
+			await work(current);
+			if (!current()) return;
+			await tick();
+			measureChart();
+		} catch (e) {
+			if (current()) fail(e, 'Failed to load data.');
+		} finally {
+			if (current()) loading = false;
+		}
 	}
 
 	// ─── Local cache reset (token gone / switched away) ──
@@ -349,20 +380,30 @@
 		resetViewData();
 	}
 
-	// Clear all per-view datasets (on account switch + full reset).
+	// Clear all per-view datasets (on account switch + full reset) and disown
+	// whatever is still on its way for them.
 	function resetViewData() {
-		overview = null;
+		viewRequest();
+		loading = false;
+		error = '';
+		needsReconnect = false;
 		zones = [];
-		zoneAnalytics = null;
-		security = null;
 		pages = [];
 		pagesBuilds = null;
+		queues = null;
+		resetWindowedData();
+	}
+
+	// The datasets that cover the chosen timeframe.
+	function resetWindowedData() {
+		overview = null;
+		zoneAnalytics = null;
+		security = null;
 		workers = null;
 		vitals = null;
 		kv = null;
 		r2 = null;
 		d1 = null;
-		queues = null;
 		durableObjects = null;
 	}
 
@@ -380,12 +421,14 @@
 
 	// Fetch the accounts this token can see (for the header pill) and, for a
 	// fresh widget with no saved account, auto-pick the first one and persist it.
-	async function ensureAccounts() {
+	async function ensureAccounts(current: Current) {
 		try {
 			const data = await api('accounts');
+			if (!current()) return;
 			accounts = data.accounts ?? [];
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load accounts.';
+			if (!current()) return;
+			fail(e, 'Failed to load accounts.');
 			accounts = [];
 			return;
 		}
@@ -409,17 +452,22 @@
 	async function applyConnection(sig: string) {
 		if (sig === connSig) return;
 		connSig = sig;
+		const current = connRequest();
 		if (!apiToken) {
 			resetLocalState();
 			connSig = '|'; // matches the post-reset state (empty token + account)
 			return;
 		}
-		error = '';
-		needsReconnect = false;
-		startAutoRefresh();
-		await ensureAccounts();
-		if (!accountId) return; // ensureAccounts persisted one → sync re-runs and loads
+		// Before the first await: the old account's numbers must not sit under the new name.
 		resetViewData();
+		loading = true;
+		startAutoRefresh();
+		await ensureAccounts(current);
+		if (!current()) return; // a newer key or account (or the one just picked) loads instead
+		if (!accountId) {
+			loading = false;
+			return;
+		}
 		await loadView();
 	}
 
@@ -433,51 +481,52 @@
 	// ─── Load data for the active tab ───────────────────
 	async function loadView(skipCache = false) {
 		if (!apiToken || !accountId) return;
-		loading = true;
-		error = '';
-		needsReconnect = false;
-		try {
+		await run(async (current) => {
 			if (view === 'overview') {
-				overview = await api('overview', { accountId, days: String(days) }, skipCache);
+				const data = await api('overview', { accountId, days: String(days) }, skipCache);
+				if (current()) overview = data;
 			} else if (view === 'domains') {
 				const z = await api('zones', { accountId }, skipCache);
+				if (!current()) return;
 				zones = z.zones ?? [];
 				if (zones.length > 0) {
 					const found = zones.find((zz) => zz.id === selectedZoneId);
 					selectedZoneId = found ? found.id : zones[0].id;
-					await loadZoneAnalytics(skipCache);
+					await loadZoneAnalytics(current, skipCache);
 				}
 			} else if (view === 'pages') {
 				const p = await api('pages', { accountId }, skipCache);
+				if (!current()) return;
 				pages = p.projects ?? [];
 				pagesBuilds = p.builds ?? null;
 			} else if (view === 'workers') {
-				workers = await api('workers', { accountId, days: String(days) }, skipCache);
+				const data = await api('workers', { accountId, days: String(days) }, skipCache);
+				if (current()) workers = data;
 			} else if (view === 'vitals') {
-				vitals = await api('web-analytics', { accountId, days: String(days) }, skipCache);
+				const data = await api('web-analytics', { accountId, days: String(days) }, skipCache);
+				if (current()) vitals = data;
 			} else if (view === 'storage') {
-				await loadStorage(skipCache);
+				await loadStorage(current, skipCache);
 			}
-			await tick();
-			measureChart();
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load data.';
-		} finally {
-			loading = false;
-		}
+		});
 	}
 
-	async function loadStorage(skipCache = false) {
+	async function loadStorage(current: Current, skipCache = false) {
 		if (storageKind === 'kv') {
-			kv = await api('kv', { accountId, days: String(days) }, skipCache);
+			const data = await api('kv', { accountId, days: String(days) }, skipCache);
+			if (current()) kv = data;
 		} else if (storageKind === 'r2') {
-			r2 = await api('r2', { accountId, days: String(days) }, skipCache);
+			const data = await api('r2', { accountId, days: String(days) }, skipCache);
+			if (current()) r2 = data;
 		} else if (storageKind === 'd1') {
-			d1 = await api('d1', { accountId, days: String(days) }, skipCache);
+			const data = await api('d1', { accountId, days: String(days) }, skipCache);
+			if (current()) d1 = data;
 		} else if (storageKind === 'queues') {
-			queues = await api('queues', { accountId }, skipCache);
+			const data = await api('queues', { accountId }, skipCache);
+			if (current()) queues = data;
 		} else if (storageKind === 'do') {
-			durableObjects = await api('durable-objects', { accountId, days: String(days) }, skipCache);
+			const data = await api('durable-objects', { accountId, days: String(days) }, skipCache);
+			if (current()) durableObjects = data;
 		}
 	}
 
@@ -485,46 +534,34 @@
 		if (storageKind === kind) return;
 		storageKind = kind;
 		saveConfig();
-		loading = true;
-		error = '';
-		needsReconnect = false;
-		try {
-			await loadStorage();
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load data.';
-		} finally {
-			loading = false;
-		}
+		await run((current) => loadStorage(current));
 	}
 
-	async function loadZoneAnalytics(skipCache = false) {
+	async function loadZoneAnalytics(current: Current, skipCache = false) {
 		if (!selectedZoneId) return;
-		try {
-			zoneAnalytics = await api('zone-analytics', { zoneId: selectedZoneId, days: String(days) }, skipCache);
-			await tick();
-			measureChart();
-		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to load zone analytics.';
-		}
+		const data = await api('zone-analytics', { zoneId: selectedZoneId, days: String(days) }, skipCache);
+		if (!current()) return;
+		zoneAnalytics = data;
 		// Security is best-effort and must never block the traffic view.
-		loadSecurity(skipCache);
+		loadSecurity(current, skipCache);
 	}
 
-	async function loadSecurity(skipCache = false) {
-		if (!selectedZoneId) return;
+	async function loadSecurity(current: Current, skipCache = false) {
 		security = null;
 		try {
-			security = await api('security', { zoneId: selectedZoneId, days: String(days) }, skipCache);
+			const data = await api('security', { zoneId: selectedZoneId, days: String(days) }, skipCache);
+			if (current()) security = data;
 		} catch {
-			security = null; // token may lack WAF scope — degrade silently
+			// token may lack WAF scope — degrade silently
 		}
 	}
 
 	async function selectZone(id: string) {
 		selectedZoneId = id;
 		zoneAnalytics = null;
+		security = null;
 		saveConfig();
-		await loadZoneAnalytics();
+		await run((current) => loadZoneAnalytics(current));
 	}
 
 	function switchTab(next: View) {
@@ -539,6 +576,8 @@
 	function setDays(d: number) {
 		if (days === d) return;
 		days = d;
+		// The last window's numbers must not sit under the new one, loaded or failed.
+		resetWindowedData();
 		saveConfig();
 		loadView(true);
 	}
@@ -749,10 +788,14 @@
 						<button class="resource-chip" on:click={() => switchTab('pages')}><b>{overview.pagesCount}</b> Pages</button>
 						<button class="resource-chip" on:click={() => switchTab('workers')}><b>{overview.workersCount}</b> Workers</button>
 					</div>
+				{:else if loading}
+					<div class="state-msg"><div class="spinner"></div><p>Loading…</p></div>
 				{/if}
 			{:else if view === 'domains'}
 				<!-- DOMAINS -->
-				{#if zones.length === 0}
+				{#if loading && zones.length === 0}
+					<div class="state-msg"><div class="spinner"></div><p>Loading…</p></div>
+				{:else if zones.length === 0}
 					<div class="state-msg"><p>No domains in this account.</p></div>
 				{:else}
 					<div class="zone-selector">
