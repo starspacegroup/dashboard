@@ -138,6 +138,12 @@ rather than silently emptying the list.
 current selection shows as "—", never 0. A failed refresh keeps the last good value for the same selection;
 a chart that has none shows Retry. A coin picked from search saves `coinName`/`coinSymbol` in its config.
 
+### Analytics widget: what is on screen belongs to the current selection
+`showSelection` in `GoogleAnalyticsWidget.svelte` is the one place that reacts to a change of property, connection
+or timeframe. A new property or connection clears the numbers and live history and restarts the refresh and
+realtime timers; report answers go through `utils/latestOnly.ts`, so a late one is dropped. Only a user action
+writes the widget config (it syncs to KV), never a mount.
+
 ### Stats Summary widget (the Sites board)
 `StatsSummaryWidget.svelte` is one ranked list of **every site** the dashboard can see, one row per site, with a
 trend graph, the traffic total, and a "busier lately" chip. It has no connection of its own: it reads the
