@@ -1,11 +1,12 @@
 <script lang="ts">
 	import { countsLocalDays, viewerZone } from '$lib/utils/localTime';
+	import { latestOnly } from '$lib/utils/latestOnly';
 	import { onMount, onDestroy, tick } from 'svelte';
 	import { browser } from '$app/environment';
 	import { get } from 'svelte/store';
 	import type { Widget } from '$lib/types/widget';
 	import { widgets, pendingSetupWidgetId } from '$lib/stores/widgets';
-	import { setLiveTitle } from '$lib/stores/liveTitles';
+	import { setLiveTitle, clearLiveTitle } from '$lib/stores/liveTitles';
 	import { analyticsConnection } from '$lib/stores/analyticsConnection';
 	import { revealWidget } from '$lib/utils/revealWidget';
 	import { metricColor } from '$lib/utils/metricColors';
@@ -381,6 +382,7 @@
 
 	async function fetchRealtimeHistory() {
 		if (!propertyId || !refreshToken) return;
+		const asked = shownSource;
 		try {
 			const params = new URLSearchParams({ action: 'realtime-history', propertyId });
 			const res = await fetch(`/api/analytics?${params}`, {
@@ -390,6 +392,7 @@
 			});
 			if (res.ok) {
 				const data = await res.json();
+				if (asked !== shownSource) return;
 				if (data.history && data.history.length > 0) {
 					realtimeHistory = data.history.map((h: { timestamp: string; activeUsers: number }) => ({
 						time: new Date(h.timestamp),
@@ -409,7 +412,7 @@
 	function startRealtimePolling() {
 		stopRealtimePolling();
 		realtimeTimer = setInterval(async () => {
-			await fetchRealtime();
+			if (!(await fetchRealtime())) return;
 			pushRealtimeHistory(realtimeUsers);
 			measureLiveChart();
 		}, REALTIME_POLL_INTERVAL);
@@ -424,8 +427,12 @@
 
 	// ─── Data fetching ──────────────────────────────────
 
+	const startReport = latestOnly();
+
 	async function fetchReport(skipCache = false) {
 		if (!propertyId || !refreshToken) return;
+		// A newer request (other property or timeframe) makes this answer stale.
+		const current = startReport();
 		isLoading = true;
 		error = '';
 		needsReconnect = false;
@@ -447,6 +454,7 @@
 			});
 			if (!res.ok) {
 				const body = await res.json();
+				if (!current()) return;
 				if (body.code === 'reconnect_required' || res.status === 401) {
 					needsReconnect = true;
 				}
@@ -454,6 +462,7 @@
 			}
 
 			const data = await res.json();
+			if (!current()) return;
 			rows = data.rows ?? [];
 			totals = data.totals ?? {};
 			daysNote = !countsLocalDays(data.bucketZone, zone)
@@ -464,9 +473,9 @@
 			await tick();
 			measureChart();
 		} catch (e) {
-			error = e instanceof Error ? e.message : 'Failed to fetch analytics data';
+			if (current()) error = e instanceof Error ? e.message : 'Failed to fetch analytics data';
 		} finally {
-			isLoading = false;
+			if (current()) isLoading = false;
 		}
 	}
 
@@ -507,8 +516,10 @@
 		}, 500);
 	}
 
-	async function fetchRealtime() {
-		if (!propertyId || !refreshToken) return;
+	/** True when `realtimeUsers` now holds a fresh reading for the shown property. */
+	async function fetchRealtime(): Promise<boolean> {
+		if (!propertyId || !refreshToken) return false;
+		const asked = shownSource;
 		try {
 			const params = new URLSearchParams({ action: 'realtime', propertyId });
 			const res = await fetch(`/api/analytics?${params}`, {
@@ -518,11 +529,14 @@
 			});
 			if (res.ok) {
 				const data = await res.json();
+				if (asked !== shownSource) return false;
 				realtimeUsers = data.activeUsers ?? 0;
+				return true;
 			}
 		} catch {
 			// Silently ignore realtime errors
 		}
+		return false;
 	}
 
 	async function refresh() {
@@ -551,6 +565,57 @@
 		});
 	}
 
+	// ─── Selection sync ──────────────────────────────────
+	// The property and connection the data on screen belongs to.
+	let shownSource = '';
+	let shownDays = days;
+
+	function forgetData() {
+		startReport(); // drop whatever report is still in flight
+		isLoading = false;
+		error = '';
+		needsReconnect = false;
+		rows = [];
+		totals = {};
+		daysNote = '';
+		realtimeUsers = 0;
+		realtimeHistory = [];
+		isHovering = false;
+		liveHovering = false;
+		clearLiveTitle(widget.id);
+	}
+
+	/** Runs on mount and on every change of property, connection or timeframe. */
+	function showSelection(property: string, token: string, range: number) {
+		const source = property && token ? `${property}|${token}` : '';
+		const sourceChanged = source !== shownSource;
+		if (!sourceChanged && range === shownDays) return;
+		shownSource = source;
+		shownDays = range;
+
+		if (sourceChanged) {
+			stopAutoRefresh();
+			stopRealtimePolling();
+			forgetData();
+			if (!source) return;
+			startAutoRefresh();
+			fetchRealtime();
+			fetchRealtimeHistory().then(() => {
+				if (source === shownSource) startRealtimePolling();
+			});
+		}
+		fetchReport();
+	}
+
+	$: if (browser) showSelection(propertyId, refreshToken, days);
+
+	function setDays(range: number) {
+		viewMode = 'history';
+		if (days === range) return;
+		days = range;
+		saveConfig();
+	}
+
 	// ─── Settings ────────────────────────────────────────
 
 	function openSettings() {
@@ -564,15 +629,19 @@
 
 	function applySettings() {
 		selectedMetrics = settingsMetrics.length > 0 ? settingsMetrics : ['sessions'];
-		if (selectedPropertyId !== propertyId) {
+		const sameProperty = selectedPropertyId === propertyId;
+		if (!sameProperty) {
 			propertyId = selectedPropertyId;
 			const prop = gaProperties.find((p) => p.propertyId === propertyId);
 			propertyName = prop ? prop.displayName : '';
 		}
 		showSettings = false;
 		saveConfig();
-		fetchReport(true);
-		fetchRealtime();
+		// A new property is loaded by showSelection; new metrics need a fetch here.
+		if (sameProperty) {
+			fetchReport(true);
+			fetchRealtime();
+		}
 	}
 
 	// ─── OAuth (removed – connection is managed in Settings) ───
@@ -759,13 +828,6 @@
 				setTimeout(() => openSettings(), 150);
 			}
 		}
-		if (browser && propertyId && refreshToken) {
-			fetchReport();
-			fetchRealtimeHistory().then(() => {
-				startRealtimePolling();
-			});
-			startAutoRefresh();
-		}
 		if (browser) {
 			window.addEventListener('analytics-disconnected', handleAnalyticsDisconnected);
 			// Created here, but chart elements are attached reactively above
@@ -781,6 +843,7 @@
 
 	onDestroy(() => {
 		chartResizeObserver?.disconnect();
+		shownSource = ''; // a history request still in flight must not start polling
 		stopAutoRefresh();
 		stopRealtimePolling();
 		unsubConnection();
@@ -788,12 +851,6 @@
 			window.removeEventListener('analytics-disconnected', handleAnalyticsDisconnected);
 		}
 	});
-
-	// React to timeframe changes
-	$: if (browser && propertyId && days && refreshToken) {
-		saveConfig();
-		fetchReport(true);
-	}
 
 	// Dynamic title with live count — display-only, never persisted/synced.
 	$: if (browser && propertyName && realtimeUsers !== undefined) {
@@ -861,7 +918,7 @@
 				<button
 					class="tf-pill"
 					class:active={viewMode === 'history' && days === tf.days}
-					on:click={() => { viewMode = 'history'; days = tf.days; }}
+					on:click={() => setDays(tf.days)}
 				>
 					{tf.label}
 				</button>
