@@ -11,6 +11,7 @@
 	import { nebulakitSettings } from '$lib/stores/nebulakitSettings';
 	import { revealWidget } from '$lib/utils/revealWidget';
 	import { metricColor } from '$lib/utils/metricColors';
+	import { latestOnly } from '$lib/utils/latestOnly';
 	import { computeMeter, type Meter } from '$lib/cloudflare/limits';
 	import CloudflareMeters from './CloudflareMeters.svelte';
 
@@ -271,25 +272,35 @@
 		});
 		const data = await res.json();
 		if (!res.ok) {
-			if (data.code === 'reconnect_required' || res.status === 401) needsReconnect = true;
-			throw new Error(data.error || `HTTP ${res.status}`);
+			// Carried on the error, so a late 401 from a site no longer shown flags nothing.
+			const reconnect = data.code === 'reconnect_required' || res.status === 401;
+			throw Object.assign(new Error(data.error || `HTTP ${res.status}`), { reconnect });
 		}
 		return data as Summary;
 	}
 
+	// The site and timeframe can change while a request is in flight; only the
+	// newest request may write the numbers, the error or the spinner.
+	const summaryRequest = latestOnly();
+
 	async function load(skipCache = false) {
 		if (!site) return;
+		const current = summaryRequest();
 		loading = true;
 		error = '';
 		needsReconnect = false;
 		try {
-			summary = await api(skipCache);
+			const data = await api(skipCache);
+			if (!current()) return;
+			summary = data;
 			await tick();
 			measureChart();
 		} catch (e) {
+			if (!current()) return;
 			error = e instanceof Error ? e.message : 'Failed to load stats.';
+			needsReconnect = Boolean((e as { reconnect?: boolean } | null)?.reconnect);
 		} finally {
-			loading = false;
+			if (current()) loading = false;
 		}
 	}
 
@@ -306,6 +317,8 @@
 		if (sig === connSig) return;
 		connSig = sig;
 		stopAutoRefresh();
+		summaryRequest(); // disown whatever is still on its way for the old site
+		loading = false;
 		summary = null;
 		error = '';
 		needsReconnect = false;
@@ -329,6 +342,8 @@
 	function setDays(d: number) {
 		if (days === d) return;
 		days = d;
+		// The last window's numbers must not sit under the new one, loaded or failed.
+		summary = null;
 		saveConfig();
 		load();
 	}

@@ -144,6 +144,12 @@ or timeframe. A new property or connection clears the numbers and live history a
 realtime timers; report answers go through `utils/latestOnly.ts`, so a late one is dropped. Only a user action
 writes the widget config (it syncs to KV), never a mount.
 
+### Cloudflare and NebulaKit widgets: late answers are dropped
+Every load takes a `latestOnly` ticket; only the newest one writes data, errors, the reconnect flag or the spinner.
+An account, key or site switch clears the numbers before the first await, and a timeframe change clears the
+timeframe's numbers, so a failed load can't leave the old ones under the new label. New datasets in the Cloudflare
+widget go through `run()` and are cleared in `resetViewData`/`resetWindowedData`.
+
 ### Stats Summary widget (the Sites board)
 `StatsSummaryWidget.svelte` is one ranked list of **every site** the dashboard can see, one row per site, with a
 trend graph, the traffic total, and a "busier lately" chip. It has no connection of its own: it reads the
