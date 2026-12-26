@@ -29,6 +29,16 @@ const SYNCED_KEYS = [
 	'dashboard-nebulakit-sites'
 ] as const;
 
+// Keys that only make sense together: widgets sit in sections, sized to a
+// column count. A local change to one keeps all of them.
+const LAYOUT_KEYS: readonly string[] = [
+	'dashboard-widgets',
+	'dashboard-sections',
+	'dashboard-layout-widgets',
+	'dashboard-current-layout',
+	'dashboard-grid-columns'
+];
+
 const LOCAL_META_KEY = 'dashboard-sync-updated-at';
 const LOCAL_USER_KEY = 'dashboard-sync-user';
 // When the newest local change that the server has not confirmed was made.
@@ -136,6 +146,7 @@ async function pull() {
 	if (!syncAvailable || pushPending) return;
 	// Read before the request: a change made while it runs has its own push.
 	const unsent = unsentAt();
+	const before = snapshot();
 	try {
 		const res = await fetch('/api/dashboard-state');
 		if (res.status === 501 || res.status === 401) {
@@ -162,9 +173,24 @@ async function pull() {
 		if (unsent > data.updatedAt && localUpdatedAt() > 0) {
 			if (!sending) await push();
 		} else if (data.updatedAt > localUpdatedAt()) {
-			applySnapshot(data.state);
+			// What changed here while the request was out is newer than the
+			// answer: keep it, take the rest, and send the two together. A
+			// browser that has never synced takes everything.
+			const now = snapshot();
+			const changed: string[] =
+				localUpdatedAt() > 0 ? SYNCED_KEYS.filter((k) => now[k] !== before[k]) : [];
+			if (changed.some((k) => LAYOUT_KEYS.includes(k))) changed.push(...LAYOUT_KEYS);
+			const incoming = { ...data.state };
+			for (const key of changed) delete incoming[key];
+
+			applySnapshot(incoming);
 			localStorage.setItem(LOCAL_META_KEY, String(data.updatedAt));
-			localStorage.removeItem(LOCAL_UNSENT_KEY);
+			if (changed.length) {
+				lastPushedState = '';
+				markDirty();
+			} else {
+				localStorage.removeItem(LOCAL_UNSENT_KEY);
+			}
 		} else {
 			clearUnsent(unsent);
 		}
