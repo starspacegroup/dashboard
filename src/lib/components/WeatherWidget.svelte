@@ -7,6 +7,7 @@
 	import { widgets, pendingSetupWidgetId } from '$lib/stores/widgets';
 	import { weatherSettings } from '$lib/stores/weatherSettings';
 	import { revealWidget } from '$lib/utils/revealWidget';
+	import { latestOnly } from '$lib/utils/latestOnly';
 	import { getSavedLocation, saveResolvedCoords, getPositionIfGranted } from '$lib/utils/geolocation';
 	import { setWidgetAlerts, clearWidgetAlert } from '$lib/stores/widgetAlerts';
 	import { setLiveTitle } from '$lib/stores/liveTitles';
@@ -815,7 +816,11 @@
 		}
 	}
 
+	// A slow answer for a location picked earlier must not replace the newer one
+	const startWeatherRequest = latestOnly();
+
 	async function fetchWeatherFromAPI(lat?: number, lon?: number) {
+		const isLatest = startWeatherRequest();
 		try {
 			const url = lat && lon 
 				? `/api/weather?lat=${lat}&lon=${lon}`
@@ -835,7 +840,8 @@
 			}
 
 			const data: WeatherData = await response.json();
-			
+			if (!isLatest()) return;
+
 			// Save to localStorage
 			localStorage.setItem(WEATHER_CACHE_KEY, JSON.stringify(data));
 			
@@ -843,7 +849,8 @@
 			applyWeatherData(data);
 		} catch (error) {
 			console.error('Error fetching weather from API:', error);
-			
+			if (!isLatest()) return;
+
 			// If we don't have data yet, try to use stale cache as absolute fallback
 			if (!hasLocationData) {
 				const staleCache = localStorage.getItem(WEATHER_CACHE_KEY);
