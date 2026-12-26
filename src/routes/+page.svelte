@@ -6,7 +6,6 @@
 	import OrganizationProjectsWidget from '$lib/components/OrganizationProjectsWidget.svelte';
 	import GithubProjectsWidget from '$lib/components/GithubProjectsWidget.svelte';
 	import GithubPullRequestsWidget from '$lib/components/GithubPullRequestsWidget.svelte';
-	import DataTableWidget from '$lib/components/DataTableWidget.svelte';
 	import LotsaWidget from '$lib/components/LotsaWidget.svelte';
 	import CopilotUsageWidget from '$lib/components/CopilotUsageWidget.svelte';
 	import CryptoWidget from '$lib/components/CryptoWidget.svelte';
@@ -36,7 +35,6 @@
 		OrganizationProjectsWidget,
 		GithubProjectsWidget,
 		GithubPullRequestsWidget,
-		DataTableWidget,
 		LotsaWidget,
 		CopilotUsageWidget,
 		CryptoWidget,
