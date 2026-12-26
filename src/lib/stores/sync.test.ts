@@ -224,6 +224,62 @@ describe('sync engine', () => {
 		);
 	});
 
+	it('keeps what was changed while a pull was waiting, and takes the rest from the server', async () => {
+		const groups = [
+			['dashboard-widgets', 'dashboard-sections'],
+			['dashboard-zip-code'],
+			['dashboard-location']
+		];
+		await fc.assert(
+			fc.asyncProperty(
+				fc.subarray([0, 1, 2], { minLength: 1 }),
+				// Before or after the 2s debounce: the push may or may not have gone out.
+				fc.constantFrom(0, 2500),
+				async (edited, wait) => {
+					storage = memoryStorage();
+					vi.stubGlobal('localStorage', storage);
+					vi.resetModules();
+					vi.setSystemTime(10_000);
+					syncedBefore(500);
+					const keys = groups.flat();
+					for (const k of keys) storage.setItem(k, '"old"');
+					const remote = server(Object.fromEntries(keys.map((k) => [k, '"remote"'])), 900);
+					const answer = fetchMock.getMockImplementation()!;
+					let release = () => {};
+					const held = new Promise<void>((r) => (release = r));
+					fetchMock.mockImplementation(async (url: string, init?: RequestInit) => {
+						if (init?.method === 'PUT') return answer(url, init);
+						const res = await answer(url, init); // read before the edit
+						await held;
+						return res;
+					});
+
+					const sync = await import('./sync');
+					const stop = sync.startSync('alice');
+					// Editing one key of a group is an edit of the group.
+					for (const g of edited) storage.setItem(groups[g][0], '"mine"');
+					sync.markDirty();
+					await vi.advanceTimersByTimeAsync(wait);
+					release();
+					await sync.syncReady();
+					await vi.advanceTimersByTimeAsync(2500);
+					stop();
+
+					for (const [g, group] of groups.entries()) {
+						for (const [i, k] of group.entries()) {
+							// A push that left before the answer carried this device's whole state.
+							const local = edited.includes(g) ? (i === 0 ? '"mine"' : '"old"') : null;
+							const want = local ?? (wait ? '"old"' : '"remote"');
+							expect(storage.getItem(k)).toBe(want);
+							expect(remote.state?.[k]).toBe(want);
+						}
+					}
+				}
+			),
+			{ numRuns: 30 }
+		);
+	});
+
 	it('never lets a browser that has not synced yet overwrite the remote state', async () => {
 		storage.setItem('dashboard-widgets', '["defaults"]');
 		storage.setItem('dashboard-sync-unsent-at', '999999');
