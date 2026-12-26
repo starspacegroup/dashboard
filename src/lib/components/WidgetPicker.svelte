@@ -61,15 +61,9 @@
 			icon: '🔀'
 		},
 		{
-			type: 'data-table',
-			title: 'Data Table',
-			description: 'Display detailed weather and system data',
-			icon: '📊'
-		},
-		{
 			type: 'lotsa',
 			title: 'Lotsa',
-			description: 'Empty for now',
+			description: 'Display detailed weather and system data',
 			icon: '🗃️'
 		},
 		{
