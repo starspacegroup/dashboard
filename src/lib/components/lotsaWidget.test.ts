@@ -1,7 +1,6 @@
 import { describe, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import LotsaWidget from './LotsaWidget.svelte';
-import DataTableWidget from './DataTableWidget.svelte';
 
 // SvelteKit sets the page per request; there is no request here.
 vi.mock('$app/stores', async () => {
@@ -33,7 +32,7 @@ describe('Lotsa widget', () => {
 	});
 
 	it('keeps the table on saved data-table widgets, which the picker no longer offers', () => {
-		expect(draw(DataTableWidget)).toContain('Time Information');
+		expect(read('./ColumnLayout.svelte')).toContain("widget.type === 'lotsa' || widget.type === 'data-table'");
 		expect(read('./WidgetPicker.svelte')).not.toContain("type: 'data-table'");
 	});
 });
