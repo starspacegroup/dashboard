@@ -19,6 +19,7 @@ const kindWords: Record<Widget['type'], string> = {
 	'github-projects': 'github projects',
 	'github-pull-requests': 'github pull requests',
 	'data-table': 'data table',
+	lotsa: 'lotsa',
 	'copilot-usage': 'copilot usage',
 	crypto: 'crypto price',
 	'google-analytics': 'google analytics',

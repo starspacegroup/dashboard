@@ -959,6 +959,7 @@ const DEV_WIDGETS = [
 	{ id: 'dev-weather-east', type: 'weather', title: 'Weather', section: 0, order: 0, size: { width: 300, height: 200 }, config: { location: LEWISTON, temperatureUnit: 'fahrenheit' } },
 	{ id: 'dev-weather-west', type: 'weather', title: 'Weather', section: 0, order: 1, size: { width: 300, height: 200 }, config: { location: PHOENIX, temperatureUnit: 'fahrenheit' } },
 	{ id: 'dev-data-table', type: 'data-table', title: 'Hourly Forecast', section: 0, order: 2, size: { width: 300, height: 400 }, config: { location: LEWISTON } },
+	{ id: 'dev-lotsa', type: 'lotsa', title: 'Lotsa', section: 0, order: 3, size: { width: 300, height: 200 } },
 
 	{ id: 'dev-traffic', type: 'traffic', title: 'Traffic', section: 1, order: 0, size: { width: 300, height: 300 }, config: { location: LEWISTON } },
 	{ id: 'dev-calendar', type: 'calendar', title: 'Calendar', section: 1, order: 1, size: { width: 300, height: 300 } },
