@@ -138,6 +138,11 @@ rather than silently emptying the list.
 current selection shows as "—", never 0. A failed refresh keeps the last good value for the same selection;
 a chart that has none shows Retry. A coin picked from search saves `coinName`/`coinSymbol` in its config.
 
+### Weather widget: a late answer never replaces a newer location
+Every forecast request in `WeatherWidget.svelte` takes a `latestOnly` ticket. An answer (or failure) for a
+location that has since been replaced writes nothing: not the screen, the local weather copy or the
+location's saved timezone.
+
 ### Analytics widget: what is on screen belongs to the current selection
 `showSelection` in `GoogleAnalyticsWidget.svelte` is the one place that reacts to a change of property, connection
 or timeframe. A new property or connection clears the numbers and live history and restarts the refresh and
