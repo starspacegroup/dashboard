@@ -295,6 +295,8 @@
 									<svelte:component this={widgetComponents.GithubPullRequestsWidget} {widget} assignedPRs={data.assignedPRs || []} createdPRs={data.createdPRs || []} reviewRequestedPRs={data.reviewRequestedPRs || []} organizationPRs={data.organizationPRs || []} githubOrganizations={data.githubOrganizations || []} isLoggedIn={!!data.user} />
 								{:else if widget.type === 'data-table'}
 									<svelte:component this={widgetComponents.DataTableWidget} />
+								{:else if widget.type === 'lotsa'}
+									<svelte:component this={widgetComponents.LotsaWidget} />
 								{:else if widget.type === 'copilot-usage'}
 									<svelte:component this={widgetComponents.CopilotUsageWidget} copilotMetrics={data.copilotMetrics || []} isLoggedIn={!!data.user} />
 								{:else if widget.type === 'crypto'}

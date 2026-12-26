@@ -67,6 +67,12 @@
 			icon: '📊'
 		},
 		{
+			type: 'lotsa',
+			title: 'Lotsa',
+			description: 'Empty for now',
+			icon: '🗃️'
+		},
+		{
 			type: 'copilot-usage',
 			title: 'GitHub Copilot Usage',
 			description: 'View Copilot usage metrics and analytics',
