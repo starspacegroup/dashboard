@@ -86,6 +86,22 @@ Plan: **`../planning/cloudflare-widget-fixes.md`**.
 
 ## Priority: Medium
 
+### Copilot Usage widget: move to GitHub's usage reports, or remove it
+
+GitHub closed `GET /orgs/{org}/copilot/metrics` on April 2, 2026. The widget now
+only says so, and the page load no longer calls it.
+
+The replacement is `GET /orgs/{org}/copilot/metrics/reports/organization-28-day/latest`
+([docs](https://docs.github.com/en/rest/copilot/copilot-usage-metrics)). It
+returns download links to report files, not the numbers themselves, and the
+fields differ (`day_totals`, `daily_active_users`, no per-day "engaged users"),
+so the old charts do not carry over one to one. The "Copilot usage metrics"
+policy must be on. Build it against a real report from an organization that has
+Copilot. The old chart component is in git history.
+
+- [ ] Decide: rebuild the widget on the usage reports, or remove it. If it is
+      removed, also drop the `manage_billing:copilot` sign-in scope.
+
 ### DONE: Internet Health widget (Cloudflare Radar) — 2026-07-29
 
 **Built.** `InternetHealthWidget.svelte` and `/api/radar` shipped with three

@@ -42,7 +42,8 @@ Pages.
   rings for your dashboard location — how far round the year and the day you
   are — with local and UTC time and sunrise/sunset. No account or connection;
   it follows the location in Settings.
-- 🤖 **Copilot Usage**: Copilot engagement metrics for your organizations
+- 🤖 **Copilot Usage**: not available. GitHub closed the metrics API it read on
+  April 2, 2026; see `ROADMAP.md`
 - ☁️ **Cross-Device Sync**: Widget layout, location, and connections sync
   across browsers/devices for the same logged-in user (Cloudflare KV)
 

@@ -69,7 +69,7 @@
 		{
 			type: 'copilot-usage',
 			title: 'GitHub Copilot Usage',
-			description: 'View Copilot usage metrics and analytics',
+			description: 'Not available: GitHub closed the data service it used',
 			icon: '🤖'
 		},
 		{

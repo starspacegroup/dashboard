@@ -80,6 +80,10 @@ every keystroke. Dropdown options are derived from the PRs actually in scope,
 and a filter that no longer matches anything in a newly-chosen scope is cleared
 rather than silently emptying the list.
 
+### Copilot Usage widget
+A static notice: GitHub closed `/orgs/{org}/copilot/metrics` on 2026-04-02. The page load makes no Copilot call.
+The options are in `ROADMAP.md`.
+
 ### Authentication
 - `src/hooks.server.ts` - SvelteKitAuth configuration with GitHub provider
 - Session includes `accessToken` and GitHub `login` username
@@ -202,8 +206,7 @@ Every traffic graph buckets days and hours in the browser's zone. Sources count 
 - **Cloudflare**: zone and overview series use `httpRequests1hGroups`; a plan that doesn't keep hours that far back
   falls back to UTC days (`bucketZone: 'UTC'`, noted under the chart). Unique visitors stay per UTC day. Workers series
   regroup `datetimeHour`.
-- **Stays UTC on purpose**: limit meters and NebulaKit's usage chart (Cloudflare resets limits at 00:00 UTC). Copilot
-  metrics only exist per UTC day.
+- **Stays UTC on purpose**: limit meters and NebulaKit's usage chart (Cloudflare resets limits at 00:00 UTC).
 - The Sites board flags a series counted in other days (`foreignDays`), never tops it up, and drops a local copy made
   in another zone. Weather graphs follow the weather location's clock.
 
