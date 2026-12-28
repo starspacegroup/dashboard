@@ -41,7 +41,10 @@ requires a dev OAuth app whose callback is
 - **Layout**: `src/lib/components/ColumnLayout.svelte` - Grid-based layout with draggable sections
 - Widgets have `type`, `section` (which column), `order` (position within section), and optional `config`
 - Sections define a flexible grid layout (1-4 columns, spanning supported)
-- Widget positions are stored per-layout fingerprint to remember arrangements
+- Every save writes the widget list to `dashboard-widgets`, and a load reads that
+  first. The per-layout-fingerprint copy (`dashboard-layout-widgets`) is only a
+  fallback: it goes stale, because moving or resizing a section changes the
+  fingerprint without re-saving widgets, so never prefer it
 - Grid width is the `gridColumns` store (1–6, default `GRID_COLUMNS` = 4), set
   from Settings → Dashboard Columns and synced as `dashboard-grid-columns` — the
   packer, the resize clamp, the drop zones and `ColumnLayout`'s CSS all read it.

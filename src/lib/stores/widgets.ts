@@ -212,44 +212,32 @@ const defaultWidgets: Widget[] = [
 	}
 ];
 
+function isWidgetList(value: unknown): value is Widget[] {
+	return Array.isArray(value) && value.every(w =>
+		w.id && w.type && typeof w.section === 'number' && typeof w.order === 'number' && w.size);
+}
+
 // Load widgets from localStorage or use defaults
 function loadWidgets(): Widget[] {
 	if (typeof window === 'undefined') {
 		return defaultWidgets;
 	}
 
-	// First try to load from layout-specific storage
-	const currentSections = loadSections();
-	const layoutFingerprint = getLayoutFingerprint(currentSections);
-	const layoutWidgets = loadLayoutWidgets();
-
-	if (layoutWidgets[layoutFingerprint]) {
-		const parsedWidgets = layoutWidgets[layoutFingerprint];
-		if (Array.isArray(parsedWidgets) && parsedWidgets.every(w =>
-			w.id && w.type && typeof w.section === 'number' && typeof w.order === 'number' && w.size)) {
-			return parsedWidgets;
-		}
-	}
-
-	// Fall back to legacy storage for migration
+	// Every save writes this list, so it is always the newest one.
 	try {
 		const stored = localStorage.getItem(WIDGETS_STORAGE_KEY);
 		if (stored) {
 			const parsedWidgets = JSON.parse(stored);
-			if (Array.isArray(parsedWidgets) && parsedWidgets.every(w =>
-				w.id && w.type && typeof w.section === 'number' && typeof w.order === 'number' && w.size)) {
-				// Migrate to new storage format
-				layoutWidgets[layoutFingerprint] = parsedWidgets;
-				saveLayoutWidgets(layoutWidgets);
-				saveCurrentLayout(layoutFingerprint);
-				return parsedWidgets;
-			}
+			if (isWidgetList(parsedWidgets)) return parsedWidgets;
 		}
 	} catch (error) {
 		console.warn('Failed to load widgets from localStorage:', error);
 	}
 
-	return defaultWidgets;
+	// Only if that is missing or unreadable: the copy kept for this layout shape.
+	// It can be old (a shape used before keeps what it held then).
+	const byLayout = loadLayoutWidgets()[getLayoutFingerprint(loadSections())];
+	return isWidgetList(byLayout) ? byLayout : defaultWidgets;
 }
 
 // Load sections from localStorage or use defaults
