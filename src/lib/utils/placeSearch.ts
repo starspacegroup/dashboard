@@ -46,6 +46,34 @@ export function newWeatherWidget(place: Place, section: number, now = Date.now()
 	};
 }
 
+/** What a place search came back with. `notice` is set whenever there is nothing to list. */
+export interface PlaceSearchAnswer {
+	places: Place[];
+	notice: string;
+	failed: boolean;
+}
+
+/**
+ * Ask the geocoder for `query`. A failed request is reported as a failure, never
+ * as "no matches".
+ */
+export async function searchPlaces(query: string, fetcher: typeof fetch = fetch): Promise<PlaceSearchAnswer> {
+	try {
+		const res = await fetcher(`/api/geocode?q=${encodeURIComponent(query)}`);
+		if (res.ok) {
+			const data = await res.json();
+			if (Array.isArray(data.results)) {
+				const places = data.results as Place[];
+				const notice = places.length ? '' : `No places match “${query.trim()}”.`;
+				return { places, notice, failed: false };
+			}
+		}
+	} catch {
+		// offline, timed out or not JSON: the same answer as an error status
+	}
+	return { places: [], notice: 'Place search failed. Check your connection and try again.', failed: true };
+}
+
 /**
  * Whether the text is worth looking up as a place. Short text and "g hello"-style
  * search shortcuts are not: the first matches everything, the second is a command.

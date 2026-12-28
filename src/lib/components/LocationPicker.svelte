@@ -1,4 +1,6 @@
 <script lang="ts">
+	import { searchPlaces } from '$lib/utils/placeSearch';
+
 	export let selectedLocation: Location | null = null;
 	export let onLocationSelect: (location: Location | null) => void;
 	export let savedLocation: Location | null = null;
@@ -20,6 +22,8 @@
 	let searchTimeout: number;
 	let lastSyncedLocation: Location | null = null;
 	let searchSeq = 0;
+	let searchNotice = '';
+	let searchFailed = false;
 
 	// Pre-fill the search box when the selected location itself changes.
 	// Keyed on the location (not searchQuery) so editing the text doesn't
@@ -35,6 +39,7 @@
 	async function searchLocations() {
 		// A slow answer to an older query must not overwrite a newer one
 		const seq = ++searchSeq;
+		searchNotice = '';
 		if (!searchQuery || searchQuery.trim().length < 2) {
 			searchResults = [];
 			isSearching = false;
@@ -43,37 +48,42 @@
 
 		isSearching = true;
 
-		try {
-			const response = await fetch(`/api/geocode?q=${encodeURIComponent(searchQuery)}`);
-			const data = await response.json();
-			if (seq !== searchSeq) return;
+		const answer = await searchPlaces(searchQuery);
+		if (seq !== searchSeq) return;
 
-			if (data.results) {
-				searchResults = data.results;
-			}
-		} catch (error) {
-			console.error('Search error:', error);
-		} finally {
-			if (seq === searchSeq) isSearching = false;
-		}
+		searchResults = answer.places;
+		searchNotice = answer.notice;
+		searchFailed = answer.failed;
+		isSearching = false;
 	}
 
 	// Debounced search
 	function handleSearchInput() {
 		clearTimeout(searchTimeout);
+		searchNotice = '';
 		searchTimeout = setTimeout(searchLocations, 300) as unknown as number;
+	}
+
+	// A search still waiting or in flight must not reopen the list after a choice
+	function cancelSearch() {
+		clearTimeout(searchTimeout);
+		searchSeq++;
+		searchResults = [];
+		searchNotice = '';
+		isSearching = false;
 	}
 
 	// Handle location selection
 	function selectLocation(location: Location) {
 		selectedLocation = location;
 		searchQuery = location.displayName;
-		searchResults = [];
+		cancelSearch();
 		onLocationSelect(location);
 	}
 
 	// Clear location
 	function clearLocation() {
+		cancelSearch();
 		selectedLocation = null;
 		searchQuery = '';
 		onLocationSelect(null);
@@ -116,6 +126,18 @@
 			/>
 			{#if isSearching}
 				<span class="loading-spinner">⟳</span>
+			{/if}
+		</div>
+
+		<!-- Nothing found, or the search itself failed -->
+		<div role="status">
+			{#if searchNotice}
+				<p class="search-notice" class:failed={searchFailed}>
+					{searchNotice}
+					{#if searchFailed}
+						<button class="retry-button" on:click={searchLocations} type="button">Try again</button>
+					{/if}
+				</p>
 			{/if}
 		</div>
 
@@ -350,6 +372,34 @@
 		to {
 			transform: rotate(360deg);
 		}
+	}
+
+	.search-notice {
+		display: flex;
+		flex-wrap: wrap;
+		align-items: center;
+		gap: 0.75rem;
+		margin: 0;
+		font-size: 0.875rem;
+		color: var(--text-secondary);
+	}
+
+	.search-notice.failed {
+		color: var(--error);
+	}
+
+	.retry-button {
+		padding: 0.375rem 0.75rem;
+		font-size: 0.875rem;
+		font-weight: 600;
+		background: transparent;
+		color: var(--text-primary);
+		border: 1px solid var(--border);
+		cursor: pointer;
+	}
+
+	.retry-button:hover {
+		border-color: var(--primary-color);
 	}
 
 	.search-results {
