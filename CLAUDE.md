@@ -256,7 +256,7 @@ rest follows the theme.
 `npm run dev` skips GitHub sign-in: `src/lib/server/devPreview.ts` hands out a
 fake session, `devHandle.ts` answers the credential-gated APIs from
 `devFixtures.ts`, and the dashboard opens on a seeded layout with one widget of
-every type — **all carrying sample data** (the old `data-table` type draws the Lotsa widget, so only
+every type — **all carrying sample data** except Copilot Usage, which is a static notice (the old `data-table` type draws the Lotsa widget, so only
 Lotsa is seeded). A `DEV PREVIEW · SAMPLE DATA`
 badge sits in the header the whole time.
 
