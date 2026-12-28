@@ -64,61 +64,6 @@ interface GitHubPullRequest {
 	isDraft: boolean;
 }
 
-interface CopilotMetric {
-	date: string;
-	total_active_users: number;
-	total_engaged_users: number;
-	copilot_ide_code_completions?: {
-		total_engaged_users: number;
-		languages?: { name: string; total_engaged_users: number; }[];
-		editors?: {
-			name: string;
-			total_engaged_users: number;
-			models?: {
-				name: string;
-				is_custom_model: boolean;
-				total_engaged_users: number;
-				languages?: {
-					name: string;
-					total_engaged_users: number;
-					total_code_suggestions?: number;
-					total_code_acceptances?: number;
-					total_code_lines_suggested?: number;
-					total_code_lines_accepted?: number;
-				}[];
-			}[];
-		}[];
-	};
-	copilot_ide_chat?: {
-		total_engaged_users: number;
-		editors?: {
-			name: string;
-			total_engaged_users: number;
-			models?: {
-				name: string;
-				total_engaged_users: number;
-				total_chats: number;
-				total_chat_insertion_events: number;
-				total_chat_copy_events: number;
-			}[];
-		}[];
-	};
-	copilot_dotcom_chat?: {
-		total_engaged_users: number;
-		models?: {
-			name: string;
-			total_engaged_users: number;
-			total_chats: number;
-		}[];
-	};
-}
-
-interface OrganizationMetrics {
-	organization: string;
-	metrics: CopilotMetric[];
-	error?: string;
-}
-
 interface ExtendedSession {
 	user?: {
 		name?: string | null;
@@ -142,7 +87,6 @@ interface GithubData {
 	organizationPRs: GitHubPullRequest[];
 	/** The orgs themselves, so the PR widget can offer them as a filter. */
 	githubOrganizations: GitHubOrganization[];
-	copilotMetrics: OrganizationMetrics[];
 }
 
 interface CachedGithubData {
@@ -254,7 +198,6 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 				reviewRequestedPRs: [],
 				organizationPRs: [],
 				githubOrganizations: [],
-				copilotMetrics: [],
 				tokenError: true
 			};
 		}
@@ -321,41 +264,6 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 				return lastGood(previous, []);
 			}
 			return [];
-		}
-
-		// ── Helper: fetch Copilot metrics for one org ──
-		async function fetchCopilotMetricsForOrg(orgName: string): Promise<OrganizationMetrics | null> {
-			try {
-				const sinceDate = new Date();
-				sinceDate.setDate(sinceDate.getDate() - 28);
-				const sinceDateStr = sinceDate.toISOString().split('T')[0];
-
-				const metricsResponse = await fetch(
-					`https://api.github.com/orgs/${orgName}/copilot/metrics?since=${sinceDateStr}`,
-					{
-						headers: {
-							'Authorization': `Bearer ${accessToken}`,
-							'Accept': 'application/vnd.github+json',
-							'X-GitHub-Api-Version': '2022-11-28',
-							'User-Agent': 'Dashboard-App'
-						}
-					}
-				);
-
-				if (metricsResponse.ok) {
-					const metrics: CopilotMetric[] = await metricsResponse.json();
-					return { organization: orgName, metrics };
-				} else if (metricsResponse.status === 403) {
-					return { organization: orgName, metrics: [], error: 'No permission to view Copilot metrics' };
-				} else if (metricsResponse.status === 422) {
-					return { organization: orgName, metrics: [], error: 'Copilot Metrics API is disabled for this organization' };
-				}
-				// 404 = not enabled → skip
-				if (metricsResponse.status < 500) return null;
-			} catch (error) {
-				console.error(`[ERROR] Copilot metrics error for ${orgName}:`, error);
-			}
-			return lastGood(cached?.data.copilotMetrics?.find((m) => m.organization === orgName), null);
 		}
 
 		// ── Helper: fetch GraphQL projects ──
@@ -493,7 +401,7 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 			}
 		}
 
-		// ── 1) Kick off the org list fetch (needed before org repos & copilot) ──
+		// ── 1) Kick off the org list fetch (needed before org repos) ──
 		const orgsResponse = await fetch('https://api.github.com/user/orgs', { headers });
 
 		// Check if token is valid - if first API call returns 401, token is expired/invalid
@@ -509,7 +417,6 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 				reviewRequestedPRs: [],
 				organizationPRs: [],
 				githubOrganizations: [],
-				copilotMetrics: [],
 				tokenError: true
 			};
 		}
@@ -532,8 +439,7 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 			assignedPRs,
 			createdPRs,
 			reviewRequestedPRs,
-			organizationPRs,
-			copilotMetricsResults
+			organizationPRs
 		] = await Promise.all([
 			// Org repos (parallel per org)
 			Promise.all(
@@ -588,10 +494,7 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 							.join(' ')}`,
 						cached?.data.organizationPRs
 					)
-				: Promise.resolve([] as GitHubPullRequest[]),
-
-			// Copilot metrics (parallel per org)
-			Promise.all(organizations.map(org => fetchCopilotMetricsForOrg(org.login)))
+				: Promise.resolve([] as GitHubPullRequest[])
 		]);
 
 		// ── 3) Resolve simple results ──
@@ -607,10 +510,6 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 			}
 		}
 
-		const copilotMetrics: OrganizationMetrics[] = copilotMetricsResults.filter(
-			(m): m is OrganizationMetrics => m !== null
-		);
-
 		// Rate-limited mid-fetch? A stale cache beats half-empty widgets.
 		if (rateLimited && cached) {
 			console.warn('[WARN] GitHub rate limit hit — serving cached dashboard data');
@@ -625,8 +524,7 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 			createdPRs,
 			reviewRequestedPRs,
 			organizationPRs,
-			githubOrganizations: organizations,
-			copilotMetrics
+			githubOrganizations: organizations
 		};
 
 		// We just talked to GitHub, so this payload is good for a fresh window
@@ -672,7 +570,6 @@ export const load: PageServerLoad = async ({ locals, fetch: eventFetch, platform
 		createdPRs: [],
 		reviewRequestedPRs: [],
 		organizationPRs: [],
-		githubOrganizations: [],
-		copilotMetrics: []
+		githubOrganizations: []
 	};
 };

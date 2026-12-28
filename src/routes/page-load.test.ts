@@ -37,7 +37,6 @@ function githubFetch(overrides: Record<string, () => Response> = {}) {
 		if (url.includes('/user/orgs')) return json([org]);
 		if (url.includes('/search/issues')) return json({ items: [prItem] });
 		if (url.includes('/graphql')) return json({ data: { viewer: {} } });
-		if (url.includes('/copilot/metrics')) return json([], 404);
 		if (url.includes('/user/repos') || url.includes('/orgs/')) return json([]);
 		return json({}, 404);
 	});
@@ -123,6 +122,13 @@ describe('dashboard page load', () => {
 		expect(searches.filter((u) => u.includes('org:acme org:beta'))).toHaveLength(1);
 	});
 
+	it('does not call the Copilot metrics API that GitHub closed', async () => {
+		const f = githubFetch();
+		const out = await run({ fetch: f });
+		expect(f.mock.calls.filter((c) => String(c[0]).includes('copilot'))).toEqual([]);
+		expect(out).not.toHaveProperty('copilotMetrics');
+	});
+
 	it('caps the orgs in the PR query', async () => {
 		const many = Array.from({ length: 15 }, (_, i) => ({ login: `o${i}`, avatar_url: '' }));
 		const f = githubFetch({ '/user/orgs': () => json(many) });
@@ -180,8 +186,7 @@ describe('dashboard page load', () => {
 			createdPRs: old,
 			reviewRequestedPRs: old,
 			organizationPRs: old,
-			githubOrganizations: [org],
-			copilotMetrics: [{ organization: 'acme', metrics: [], error: 'old' }]
+			githubOrganizations: [org]
 		};
 		// URL fragment to fail → the fields that request feeds.
 		const parts: Record<string, string[]> = {
@@ -191,7 +196,6 @@ describe('dashboard page load', () => {
 			'org%3Aacme': ['organizationPRs'],
 			'/user/repos': ['githubProjects'],
 			'/orgs/acme/repos': ['organizationProjects'],
-			'/copilot/metrics': ['copilotMetrics'],
 			'/graphql': ['allGithubProjects'],
 			'/user/orgs': []
 		};

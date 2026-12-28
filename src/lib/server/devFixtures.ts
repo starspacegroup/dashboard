@@ -157,104 +157,6 @@ function pullRequest(
 	};
 }
 
-/** One org's Copilot metrics, in the shape the REST API returns. */
-function copilotMetrics(org: string, seed: number) {
-	const dates = dateRange(28);
-	const active = series(seed, 28, 46, 14);
-	const engaged = series(seed + 1, 28, 31, 11);
-	const suggested = series(seed + 2, 28, 4200, 1400);
-	const accepted = series(seed + 3, 28, 1500, 600);
-
-	return {
-		organization: org,
-		metrics: dates.map((date, i) => ({
-			date,
-			total_active_users: active[i],
-			total_engaged_users: Math.min(engaged[i], active[i]),
-			copilot_ide_code_completions: {
-				total_engaged_users: Math.min(engaged[i], active[i]),
-				languages: [
-					{ name: 'typescript', total_engaged_users: Math.round(engaged[i] * 0.42) },
-					{ name: 'svelte', total_engaged_users: Math.round(engaged[i] * 0.24) },
-					{ name: 'python', total_engaged_users: Math.round(engaged[i] * 0.16) },
-					{ name: 'css', total_engaged_users: Math.round(engaged[i] * 0.11) },
-					{ name: 'markdown', total_engaged_users: Math.round(engaged[i] * 0.07) }
-				],
-				editors: [
-					{
-						name: 'vscode',
-						total_engaged_users: Math.round(engaged[i] * 0.7),
-						models: [
-							{
-								name: 'default',
-								is_custom_model: false,
-								total_engaged_users: Math.round(engaged[i] * 0.7),
-								languages: [
-									{
-										name: 'typescript',
-										total_engaged_users: Math.round(engaged[i] * 0.42),
-										total_code_suggestions: Math.round(suggested[i] * 0.6),
-										total_code_acceptances: Math.round(accepted[i] * 0.6),
-										total_code_lines_suggested: Math.round(suggested[i] * 1.7),
-										total_code_lines_accepted: Math.round(accepted[i] * 1.6)
-									},
-									{
-										name: 'svelte',
-										total_engaged_users: Math.round(engaged[i] * 0.24),
-										total_code_suggestions: Math.round(suggested[i] * 0.25),
-										total_code_acceptances: Math.round(accepted[i] * 0.25),
-										total_code_lines_suggested: Math.round(suggested[i] * 0.7),
-										total_code_lines_accepted: Math.round(accepted[i] * 0.6)
-									}
-								]
-							}
-						]
-					},
-					{
-						name: 'jetbrains',
-						total_engaged_users: Math.round(engaged[i] * 0.3),
-						models: [
-							{
-								name: 'default',
-								is_custom_model: false,
-								total_engaged_users: Math.round(engaged[i] * 0.3),
-								languages: [
-									{
-										name: 'python',
-										total_engaged_users: Math.round(engaged[i] * 0.16),
-										total_code_suggestions: Math.round(suggested[i] * 0.15),
-										total_code_acceptances: Math.round(accepted[i] * 0.15),
-										total_code_lines_suggested: Math.round(suggested[i] * 0.4),
-										total_code_lines_accepted: Math.round(accepted[i] * 0.35)
-									}
-								]
-							}
-						]
-					}
-				]
-			},
-			copilot_ide_chat: {
-				total_engaged_users: Math.round(engaged[i] * 0.55),
-				editors: [
-					{
-						name: 'vscode',
-						total_engaged_users: Math.round(engaged[i] * 0.55),
-						models: [
-							{
-								name: 'default',
-								total_engaged_users: Math.round(engaged[i] * 0.55),
-								total_chats: Math.round(engaged[i] * 4.2),
-								total_chat_insertion_events: Math.round(engaged[i] * 1.3),
-								total_chat_copy_events: Math.round(engaged[i] * 0.9)
-							}
-						]
-					}
-				]
-			}
-		}))
-	};
-}
-
 /** Everything `+page.server.ts` returns, without touching GitHub. */
 export function devGithubPayload() {
 	return {
@@ -347,8 +249,7 @@ export function devGithubPayload() {
 				avatar_url: 'https://avatars.githubusercontent.com/u/0?v=4&dev=labs',
 				description: 'Second org, so the org switcher has something to switch'
 			}
-		],
-		copilotMetrics: [copilotMetrics('dev-preview-org', 101), copilotMetrics('dev-preview-labs', 202)]
+		]
 	};
 }
 

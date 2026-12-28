@@ -297,7 +297,7 @@
 									<!-- `data-table` is the old type, still on saved dashboards. -->
 									<svelte:component this={widgetComponents.LotsaWidget} />
 								{:else if widget.type === 'copilot-usage'}
-									<svelte:component this={widgetComponents.CopilotUsageWidget} copilotMetrics={data.copilotMetrics || []} isLoggedIn={!!data.user} />
+									<svelte:component this={widgetComponents.CopilotUsageWidget} />
 								{:else if widget.type === 'crypto'}
 									<svelte:component this={widgetComponents.CryptoWidget} {widget} />
 								{:else if widget.type === 'google-analytics'}
