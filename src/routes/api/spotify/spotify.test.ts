@@ -56,13 +56,42 @@ describe('/api/spotify', () => {
 			});
 		const answer = async (cookie?: string) => (await GET(event(true, cookie))).json();
 
+		mockEnv.SPOTIFY_REFRESH_TOKEN = 'refresh';
 		expect(await answer(await stored('alice'))).toEqual({ configured: true, connected: true });
+		delete mockEnv.SPOTIFY_REFRESH_TOKEN;
 		for (const cookie of [undefined, 'garbage', await stored('bob')]) {
 			expect(await answer(cookie)).toEqual({ configured: true, connected: false });
 		}
 		delete mockEnv.AUTH_SECRET;
 		expect(await answer()).toEqual({ configured: false });
 		expect(fetchMock).not.toHaveBeenCalled();
+	});
+
+	it('without a shared player, reads what the user plays with their own token', async () => {
+		delete mockEnv.SPOTIFY_REFRESH_TOKEN;
+		mockEnv.AUTH_SECRET = 'test-auth-secret';
+		const cookie = await encode({
+			token: { login: 'alice', accessToken: 'mine', refreshToken: 'r' },
+			secret: 'test-auth-secret',
+			salt: 'spotify-token'
+		});
+		fetchMock
+			.mockResolvedValueOnce(
+				new Response(JSON.stringify({ is_playing: true, item: { type: 'track', name: 'Song' } }))
+			)
+			.mockResolvedValueOnce(noContent())
+			.mockResolvedValueOnce(new Response('{}', { status: 401 }));
+		const answer = async () => (await GET(event(true, cookie))).json();
+
+		expect(await answer()).toMatchObject({ playing: true, track: { name: 'Song' } });
+		expect(await answer()).toEqual({ configured: true, playing: false });
+		expect(await answer()).toEqual({ configured: true, connected: false });
+		delete mockEnv.AUTH_SECRET;
+		for (const [url, init] of fetchMock.mock.calls) {
+			expect(url).toContain('/currently-playing');
+			expect(init.headers.Authorization).toBe('Bearer mine');
+		}
+		expect(fetchMock).toHaveBeenCalledTimes(3);
 	});
 
 	it('returns the current track', async () => {
