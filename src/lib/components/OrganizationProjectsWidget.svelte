@@ -26,10 +26,17 @@
 	}
 
 	export let organizationProjects: OrganizationProjects[] = [];
+	/** GitHub parts that could not be loaded: `orgs`, or `org:<login>`. */
+	export let failed: string[] = [];
 </script>
 
 <div class="organization-projects-widget">
-	{#if organizationProjects.length === 0}
+	{#if organizationProjects.length === 0 && failed.includes('orgs')}
+		<div class="empty-state" role="status">
+			<p>Couldn't load your organizations from GitHub</p>
+			<p class="empty-hint">The dashboard tries again in a few minutes</p>
+		</div>
+	{:else if organizationProjects.length === 0}
 		<div class="empty-state">
 			<div class="empty-icon">🏢</div>
 			<p>No organization projects found</p>
@@ -77,6 +84,10 @@
 								<p>+ {orgData.repositories.length - 6} more projects</p>
 							</div>
 						{/if}
+					{:else if failed.includes(`org:${orgData.organization.login}`)}
+						<div class="no-projects" role="status">
+							<p>Couldn't load this organization's repositories from GitHub</p>
+						</div>
 					{:else}
 						<div class="no-projects">
 							<p>No repositories found in this organization</p>

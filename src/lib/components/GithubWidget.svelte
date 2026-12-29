@@ -10,10 +10,17 @@
 	}
 
 	export let projects: GithubProject[] = [];
+	/** GitHub could not be asked, so an empty list here means nothing. */
+	export let failed = false;
 </script>
 
 <div class="github-widget">
-	{#if projects.length === 0}
+	{#if failed && projects.length === 0}
+		<div class="empty-state" role="status">
+			<p>Couldn't load your repositories from GitHub</p>
+			<p class="empty-hint">The dashboard tries again in a few minutes</p>
+		</div>
+	{:else if projects.length === 0}
 		<div class="empty-state">
 			<div class="empty-icon">📦</div>
 			<p>No personal repositories found</p>

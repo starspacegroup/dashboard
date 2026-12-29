@@ -15,6 +15,8 @@
 
 	export let projects: GitHubProject[] = [];
 	export let isLoggedIn: boolean = false;
+	/** GitHub could not be asked, so an empty list here means nothing. */
+	export let failed = false;
 
 	function formatDate(dateString: string): string {
 		const date = new Date(dateString);
@@ -37,6 +39,11 @@
 			<div class="empty-icon">🔒</div>
 			<p>Log in to GitHub to see your Projects</p>
 			<a href="/auth/signin" class="login-button">Sign in with GitHub</a>
+		</div>
+	{:else if failed && projects.length === 0}
+		<div class="empty-state" role="status">
+			<p>Couldn't load your Projects from GitHub</p>
+			<p class="empty-hint">The dashboard tries again in a few minutes</p>
 		</div>
 	{:else if projects.length === 0}
 		<div class="empty-state">
