@@ -60,8 +60,7 @@
 	{#if loading}
 		<p class="muted">Loading…</p>
 	{:else if !configured}
-		<p class="state">Spotify is not configured.</p>
-		<p class="muted">Set SPOTIFY_CLIENT_ID, SPOTIFY_CLIENT_SECRET and SPOTIFY_REFRESH_TOKEN on the server.</p>
+		<p class="state">Connect your Spotify account to see the player and your recent playlists.</p>
 	{:else if error}
 		<p class="error">{error}</p>
 	{:else if track}

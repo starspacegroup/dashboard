@@ -10,4 +10,10 @@ describe('Spotify widget', () => {
 		expect(read('./ColumnLayout.svelte')).toContain('widgetComponents.SpotifyWidget');
 		expect(read('../../routes/+page.svelte')).toMatch(/const widgetComponents = \{[^}]*\bSpotifyWidget\b/);
 	});
+
+	it('asks an unconnected user to connect, without naming server settings', () => {
+		const unconnected = read('./SpotifyWidget.svelte').match(/\{:else if !configured\}([\s\S]*?)\{:else/)?.[1];
+		expect(unconnected).toContain('Connect your Spotify account');
+		expect(unconnected).not.toContain('SPOTIFY_');
+	});
 });
