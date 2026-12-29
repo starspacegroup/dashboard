@@ -8,8 +8,8 @@ const STATE_COOKIE = 'spotify-oauth-state';
 
 /**
  * First step of per-user Spotify sign-in: send the signed-in user to Spotify's
- * consent page. The callback that exchanges the code is not built yet; it must
- * compare `state` with the cookie set here.
+ * consent page. Spotify returns to `/api/spotify/callback`, which compares
+ * `state` with the cookie set here and exchanges the code.
  */
 export const GET: RequestHandler = async ({ locals, url, cookies }) => {
   const session = await locals.auth();
