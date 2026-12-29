@@ -26,6 +26,8 @@
 	let playlists: Playlist[] = [];
 	let loading = true;
 	let configured = true;
+	// Per-user sign-in; unset when the operator's account is what is shown.
+	let connected: boolean | undefined;
 	let playing = false;
 	let track: Track | null = null;
 	let error = '';
@@ -36,6 +38,7 @@
 			const res = await fetch('/api/spotify');
 			const body = await res.json();
 			configured = body.configured !== false;
+			connected = body.connected;
 			error = res.ok ? '' : body.error || 'Spotify is unavailable';
 			playing = !!body.playing;
 			track = body.track ?? null;
@@ -60,9 +63,15 @@
 	{#if loading}
 		<p class="muted">Loading…</p>
 	{:else if !configured}
-		<p class="state">Connect your Spotify account to see the player and your recent playlists.</p>
+		<p class="state">Spotify is not configured on this dashboard.</p>
 	{:else if error}
 		<p class="error">{error}</p>
+	{:else if connected}
+		<p class="state">Spotify is connected.</p>
+	{:else if connected === false}
+		<p class="state">
+			<a href="/api/spotify/login" data-sveltekit-reload>Connect your Spotify account</a>
+		</p>
 	{:else if track}
 		<div class="card">
 			{#if track.image}
@@ -157,6 +166,9 @@
 	.state {
 		color: var(--text-primary);
 		margin: 0;
+	}
+	.state a {
+		color: var(--primary-color);
 	}
 	.muted {
 		color: var(--text-secondary);

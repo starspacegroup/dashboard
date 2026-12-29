@@ -1,3 +1,4 @@
+import { encode } from '@auth/core/jwt';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockEnv = vi.hoisted(() => ({}) as Record<string, string>);
@@ -5,9 +6,10 @@ vi.mock('$env/dynamic/private', () => ({ env: mockEnv }));
 
 import { GET } from './+server';
 
-function event(signedIn = true) {
+function event(signedIn = true, cookie?: string) {
 	return {
-		locals: { auth: vi.fn(async () => (signedIn ? { user: { login: 'alice' } } : null)) }
+		locals: { auth: vi.fn(async () => (signedIn ? { user: { login: 'alice' } } : null)) },
+		cookies: { get: () => cookie }
 	} as never;
 }
 
@@ -42,6 +44,26 @@ describe('/api/spotify', () => {
 			expect(fetchMock).not.toHaveBeenCalled();
 		}
 	);
+
+	it('reports the signed-in user as connected only for their own stored token', async () => {
+		delete mockEnv.SPOTIFY_REFRESH_TOKEN;
+		mockEnv.AUTH_SECRET = 'test-auth-secret';
+		const stored = (login: string) =>
+			encode({
+				token: { login, refreshToken: 'r' },
+				secret: 'test-auth-secret',
+				salt: 'spotify-token'
+			});
+		const answer = async (cookie?: string) => (await GET(event(true, cookie))).json();
+
+		expect(await answer(await stored('alice'))).toEqual({ configured: true, connected: true });
+		for (const cookie of [undefined, 'garbage', await stored('bob')]) {
+			expect(await answer(cookie)).toEqual({ configured: true, connected: false });
+		}
+		delete mockEnv.AUTH_SECRET;
+		expect(await answer()).toEqual({ configured: false });
+		expect(fetchMock).not.toHaveBeenCalled();
+	});
 
 	it('returns the current track', async () => {
 		fetchMock.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(

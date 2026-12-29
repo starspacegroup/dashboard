@@ -1,3 +1,4 @@
+import { decode } from '@auth/core/jwt';
 import { json } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
 import type { RequestHandler } from './$types';
@@ -5,6 +6,7 @@ import type { RequestHandler } from './$types';
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const NOW_PLAYING_URL = 'https://api.spotify.com/v1/me/player/currently-playing';
 const PLAYLISTS_URL = 'https://api.spotify.com/v1/me/playlists?limit=5';
+const TOKEN_COOKIE = 'spotify-token';
 const TIMEOUT_MS = 12_000;
 
 // The access token lives about an hour and the widget polls every 15s, so it is kept
@@ -52,12 +54,32 @@ async function fetchPlaylists(headers: Record<string, string>): Promise<Playlist
 }
 
 /**
- * Now-playing for the one Spotify account the operator configured.
- * Env is read per request (like /api/maps-config), so credentials added after
- * deploy take effect without a rebuild. Without all three values the answer is
- * `{ configured: false }` and nothing is sent upstream.
+ * Whether the cookie `/api/spotify/callback` set holds tokens for this user. It
+ * outlives a sign-out, so another user's cookie counts as none.
  */
-export const GET: RequestHandler = async ({ locals }) => {
+async function hasStoredToken(
+  cookie: string | undefined,
+  secret: string,
+  login: string | undefined
+): Promise<boolean> {
+  if (!cookie || !login) return false;
+  try {
+    const token = await decode({ token: cookie, secret, salt: TOKEN_COOKIE });
+    return token?.login === login && !!token.refreshToken;
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * A user who signed in to Spotify themselves gets `{ connected: true }`; nothing
+ * reads their Spotify data yet. Everyone else gets now-playing for the one account
+ * the operator configured, or, without one, `{ connected: false }` when sign-in
+ * is set up and `{ configured: false }` when it is not.
+ * Env is read per request (like /api/maps-config), so credentials added after
+ * deploy take effect without a rebuild.
+ */
+export const GET: RequestHandler = async ({ locals, cookies }) => {
   const session = await locals.auth();
   if (!session?.user) {
     return json({ error: 'Authentication required' }, { status: 401 });
@@ -66,8 +88,14 @@ export const GET: RequestHandler = async ({ locals }) => {
   const clientId = (env.SPOTIFY_CLIENT_ID ?? '').trim();
   const clientSecret = (env.SPOTIFY_CLIENT_SECRET ?? '').trim();
   const refreshToken = (env.SPOTIFY_REFRESH_TOKEN ?? '').trim();
+  const authSecret = (env.AUTH_SECRET ?? '').trim();
+  const canSignIn = !!(clientId && clientSecret && authSecret);
+  const login = (session.user as { login?: string }).login;
+  if (canSignIn && (await hasStoredToken(cookies.get(TOKEN_COOKIE), authSecret, login))) {
+    return json({ configured: true, connected: true });
+  }
   if (!clientId || !clientSecret || !refreshToken) {
-    return json({ configured: false });
+    return json(canSignIn ? { configured: true, connected: false } : { configured: false });
   }
 
   try {

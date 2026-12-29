@@ -12,7 +12,8 @@ describe('Spotify widget', () => {
 	});
 
 	it('asks an unconnected user to connect, without naming server settings', () => {
-		const unconnected = read('./SpotifyWidget.svelte').match(/\{:else if !configured\}([\s\S]*?)\{:else/)?.[1];
+		const unconnected = read('./SpotifyWidget.svelte').match(/\{:else if connected === false\}([\s\S]*?)\{:else/)?.[1];
+		expect(unconnected).toContain('href="/api/spotify/login"');
 		expect(unconnected).toContain('Connect your Spotify account');
 		expect(unconnected).not.toContain('SPOTIFY_');
 	});
