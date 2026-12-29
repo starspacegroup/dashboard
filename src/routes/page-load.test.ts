@@ -253,6 +253,52 @@ describe('dashboard page load', () => {
 		expect(out.tokenError).toBeUndefined();
 	});
 
+	it('names the parts that are empty because GitHub failed, and only those', async () => {
+		// URL fragment to fail → the names the widgets are told.
+		const parts: Record<string, string[]> = {
+			'assignee%3A%40me': ['assigned'],
+			'author%3A%40me': ['created'],
+			'review-requested%3A%40me': ['review-requested'],
+			'org%3Aacme': ['organizations'],
+			'/user/repos': ['repos'],
+			'/orgs/acme/repos': ['org:acme'],
+			'/graphql': ['projects']
+		};
+		await fc.assert(
+			fc.asyncProperty(
+				fc.subarray(Object.keys(parts)),
+				fc.constantFrom(403, 422, 429, 502),
+				async (broken, status) => {
+					const fail = () => json({}, status);
+					const out = await run({
+						kv: fakeKv(),
+						fetch: githubFetch(Object.fromEntries(broken.map((p) => [p, fail])))
+					});
+					expect([...(out.githubFailed as string[])].sort()).toEqual(broken.flatMap((p) => parts[p]).sort());
+				}
+			),
+			{ numRuns: 60 }
+		);
+	});
+
+	it('flags the org list and its PR search when the list itself fails', async () => {
+		const out = await run({ fetch: githubFetch({ '/user/orgs': () => json({}, 502) }) });
+		expect(out.githubFailed).toEqual(['orgs', 'organizations']);
+	});
+
+	it('flags everything when the whole fetch fails with nothing cached, without caching the flag', async () => {
+		const out = await run({
+			fetch: vi.fn(async () => {
+				throw new Error('boom');
+			}) as never
+		});
+		expect(out.githubFailed).toContain('repos');
+
+		const kv = fakeKv();
+		await run({ kv, login: 'flags', fetch: githubFetch() });
+		expect(kv.store.get('github-data:flags')).not.toContain('githubFailed');
+	});
+
 	it('writes the cache on a change and skips the write when the payload is identical', async () => {
 		const login = 'writer';
 		const kv = fakeKv();

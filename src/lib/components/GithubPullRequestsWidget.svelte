@@ -36,6 +36,8 @@
 	export let organizationPRs: GitHubPullRequest[] = [];
 	export let githubOrganizations: GitHubOrganization[] = [];
 	export let isLoggedIn: boolean = false;
+	/** GitHub parts that could not be loaded, named like the scopes. */
+	export let failed: string[] = [];
 
 	type Scope = 'assigned' | 'created' | 'review-requested' | 'organizations' | 'all';
 	type Draft = 'any' | 'ready' | 'draft';
@@ -114,6 +116,15 @@
 		organizations: organizationPRs.length,
 		all: dedupe([...assignedPRs, ...createdPRs, ...reviewRequestedPRs, ...organizationPRs]).length
 	} as Record<Scope, number>;
+
+	// A scope whose search failed has no count and no "nothing here" to report.
+	$: failedScopes = new Set<Scope>(
+		SCOPES.map((s) => s.id).filter((id) =>
+			id === 'all'
+				? SCOPES.some((s) => failed.includes(s.id))
+				: failed.includes(id)
+		)
+	);
 
 	// ─── Filter options, derived from what's actually in scope ───
 	// Offering an owner that has no PRs in the current scope just gives the user
@@ -248,7 +259,9 @@
 							persist();
 						}}
 					>
-						{s.label}<span class="scope-count">{scopeCounts[s.id]}</span>
+						{s.label}<span class="scope-count"
+							>{failedScopes.has(s.id) && scopeCounts[s.id] === 0 ? '–' : scopeCounts[s.id]}</span
+						>
 					</button>
 				{/if}
 			{/each}
@@ -351,6 +364,9 @@
 					{#if scopePRs.length > 0}
 						<p>Nothing matches these filters</p>
 						<button class="clear-filters inline" on:click={clearFilters}>Clear filters</button>
+					{:else if failedScopes.has(scope)}
+						<p role="status">Couldn't load pull requests from GitHub</p>
+						<p class="empty-hint">The dashboard tries again in a few minutes</p>
 					{:else}
 						<p>No pull requests here</p>
 						<p class="empty-hint">{scopeEmptyHint(scope)}</p>

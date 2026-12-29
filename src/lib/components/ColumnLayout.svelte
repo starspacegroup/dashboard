@@ -42,6 +42,9 @@
 		}
 	}
 	
+	// GitHub parts that could not be loaded (see +page.server.ts)
+	$: githubFailed = (data.githubFailed ?? []) as string[];
+
 	// Organize widgets by section
 	$: widgetsBySection = $widgets.reduce((acc, widget) => {
 		if (!acc[widget.section]) {
@@ -286,13 +289,13 @@
 								{:else if widget.type === 'calendar'}
 									<svelte:component this={widgetComponents.CalendarWidget} {widget} />
 								{:else if widget.type === 'github'}
-									<svelte:component this={widgetComponents.GithubWidget} projects={data.githubProjects || []} />
+									<svelte:component this={widgetComponents.GithubWidget} projects={data.githubProjects || []} failed={githubFailed.includes('repos')} />
 								{:else if widget.type === 'organization-projects'}
-									<svelte:component this={widgetComponents.OrganizationProjectsWidget} organizationProjects={data.organizationProjects || []} />
+									<svelte:component this={widgetComponents.OrganizationProjectsWidget} organizationProjects={data.organizationProjects || []} failed={githubFailed} />
 								{:else if widget.type === 'github-projects'}
-									<svelte:component this={widgetComponents.GithubProjectsWidget} projects={data.allGithubProjects || []} isLoggedIn={!!data.user} />
+									<svelte:component this={widgetComponents.GithubProjectsWidget} projects={data.allGithubProjects || []} isLoggedIn={!!data.user} failed={githubFailed.includes('projects')} />
 								{:else if widget.type === 'github-pull-requests'}
-									<svelte:component this={widgetComponents.GithubPullRequestsWidget} {widget} assignedPRs={data.assignedPRs || []} createdPRs={data.createdPRs || []} reviewRequestedPRs={data.reviewRequestedPRs || []} organizationPRs={data.organizationPRs || []} githubOrganizations={data.githubOrganizations || []} isLoggedIn={!!data.user} />
+									<svelte:component this={widgetComponents.GithubPullRequestsWidget} {widget} failed={githubFailed} assignedPRs={data.assignedPRs || []} createdPRs={data.createdPRs || []} reviewRequestedPRs={data.reviewRequestedPRs || []} organizationPRs={data.organizationPRs || []} githubOrganizations={data.githubOrganizations || []} isLoggedIn={!!data.user} />
 								{:else if widget.type === 'lotsa' || widget.type === 'data-table'}
 									<!-- `data-table` is the old type, still on saved dashboards. -->
 									<svelte:component this={widgetComponents.LotsaWidget} />
