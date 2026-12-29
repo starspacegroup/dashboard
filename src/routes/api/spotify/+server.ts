@@ -1,12 +1,12 @@
 import { decode } from '@auth/core/jwt';
 import { json } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
+import { saveSpotifyToken, TOKEN_COOKIE, type SpotifyToken } from '$lib/server/spotifyToken';
 import type { RequestHandler } from './$types';
 
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const NOW_PLAYING_URL = 'https://api.spotify.com/v1/me/player/currently-playing';
 const PLAYLISTS_URL = 'https://api.spotify.com/v1/me/playlists?limit=5';
-const TOKEN_COOKIE = 'spotify-token';
 const TIMEOUT_MS = 12_000;
 
 // The access token lives about an hour and the widget polls every 15s, so it is kept
@@ -61,12 +61,52 @@ async function storedToken(
   cookie: string | undefined,
   secret: string,
   login: string | undefined
-): Promise<{ accessToken: string } | null> {
+): Promise<SpotifyToken | null> {
   if (!cookie || !login) return null;
   try {
     const token = await decode({ token: cookie, secret, salt: TOKEN_COOKIE });
     if (token?.login !== login || !token.refreshToken) return null;
-    return { accessToken: String(token.accessToken ?? '') };
+    return {
+      login,
+      accessToken: String(token.accessToken ?? ''),
+      refreshToken: String(token.refreshToken),
+      // No recorded expiry counts as still good; a 401 from the player catches it.
+      expiresAt: Number(token.expiresAt) || Infinity
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** A new access token for a user's own refresh token, or null when Spotify gives none. */
+async function refreshUserToken(
+  token: SpotifyToken,
+  clientId: string,
+  clientSecret: string
+): Promise<SpotifyToken | null> {
+  try {
+    const res = await fetchWithTimeout(TOKEN_URL, {
+      method: 'POST',
+      headers: {
+        Authorization: 'Basic ' + btoa(clientId + ':' + clientSecret),
+        'Content-Type': 'application/x-www-form-urlencoded'
+      },
+      body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: token.refreshToken })
+    });
+    if (!res.ok) return null;
+    const body = (await res.json()) as {
+      access_token?: string;
+      refresh_token?: string;
+      expires_in?: number;
+    };
+    if (!body.access_token) return null;
+    return {
+      login: token.login,
+      accessToken: body.access_token,
+      // Spotify usually sends no new refresh token, and then the old one stays good.
+      refreshToken: body.refresh_token || token.refreshToken,
+      expiresAt: Math.floor(Date.now() / 1000) + (body.expires_in ?? 3600)
+    };
   } catch {
     return null;
   }
@@ -100,15 +140,28 @@ async function readPlayer(res: Response) {
 }
 
 /**
- * Now-playing for a user's own stored access token. It is not refreshed yet, so
- * once Spotify rejects it the user is asked to connect again.
+ * Now-playing for a user's own stored token. An expired or rejected access token
+ * is refreshed once; the user is asked to connect again only if that gives nothing
+ * or Spotify rejects the new token too.
  */
-async function userNowPlaying(accessToken: string): Promise<Response> {
+async function userNowPlaying(
+  token: SpotifyToken,
+  refresh: () => Promise<SpotifyToken | null>
+): Promise<Response> {
+  const askToConnect = () => json({ configured: true, connected: false });
+  const player = (accessToken: string) =>
+    fetchWithTimeout(NOW_PLAYING_URL, { headers: { Authorization: 'Bearer ' + accessToken } });
   try {
-    const res = await fetchWithTimeout(NOW_PLAYING_URL, {
-      headers: { Authorization: 'Bearer ' + accessToken }
-    });
-    if (res.status === 401) return json({ configured: true, connected: false });
+    const expired = Date.now() / 1000 >= token.expiresAt - TOKEN_MARGIN_S;
+    let current = expired ? await refresh() : token;
+    if (!current) return askToConnect();
+    let res = await player(current.accessToken);
+    if (res.status === 401 && !expired) {
+      current = await refresh();
+      if (!current) return askToConnect();
+      res = await player(current.accessToken);
+    }
+    if (res.status === 401) return askToConnect();
     if (!res.ok) {
       return json({ configured: true, error: 'Spotify is unavailable' }, { status: 502 });
     }
@@ -127,7 +180,7 @@ async function userNowPlaying(accessToken: string): Promise<Response> {
  * Env is read per request (like /api/maps-config), so credentials added after
  * deploy take effect without a rebuild.
  */
-export const GET: RequestHandler = async ({ locals, cookies }) => {
+export const GET: RequestHandler = async ({ locals, cookies, url }) => {
   const session = await locals.auth();
   if (!session?.user) {
     return json({ error: 'Authentication required' }, { status: 401 });
@@ -141,7 +194,12 @@ export const GET: RequestHandler = async ({ locals, cookies }) => {
   const login = (session.user as { login?: string }).login;
   const own = canSignIn ? await storedToken(cookies.get(TOKEN_COOKIE), authSecret, login) : null;
   if (own) {
-    return refreshToken ? json({ configured: true, connected: true }) : userNowPlaying(own.accessToken);
+    if (refreshToken) return json({ configured: true, connected: true });
+    return userNowPlaying(own, async () => {
+      const fresh = await refreshUserToken(own, clientId, clientSecret);
+      if (fresh) await saveSpotifyToken(cookies, url, authSecret, fresh);
+      return fresh;
+    });
   }
   if (!clientId || !clientSecret || !refreshToken) {
     return json(canSignIn ? { configured: true, connected: false } : { configured: false });
