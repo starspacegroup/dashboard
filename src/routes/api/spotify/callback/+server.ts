@@ -1,23 +1,20 @@
-import { encode } from '@auth/core/jwt';
 import { text } from '@sveltejs/kit';
 import { env } from '$env/dynamic/private';
+import { saveSpotifyToken } from '$lib/server/spotifyToken';
 import type { RequestHandler } from './$types';
 
 const TOKEN_URL = 'https://accounts.spotify.com/api/token';
 const STATE_COOKIE = 'spotify-oauth-state';
-const TOKEN_COOKIE = 'spotify-token';
 const COOKIE_PATH = '/api/spotify';
-const TOKEN_MAX_AGE_S = 30 * 24 * 60 * 60;
 
 function reply(message: string, status: number): Response {
   return text(message, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
 /**
- * Where Spotify returns the user after `/api/spotify/login`. The tokens are kept
- * the way Auth.js keeps the GitHub ones: in an encrypted, httpOnly cookie under
- * AUTH_SECRET, never in the page or in KV. The cookie outlives a sign-out, so a
- * reader must check that its `login` is the signed-in user's, as `/api/spotify` does.
+ * Where Spotify returns the user after `/api/spotify/login`. The tokens go into
+ * an encrypted cookie (`saveSpotifyToken`). It outlives a sign-out, so a reader
+ * must check that its `login` is the signed-in user's, as `/api/spotify` does.
  */
 export const GET: RequestHandler = async ({ locals, url, cookies }) => {
   const session = await locals.auth();
@@ -79,23 +76,11 @@ export const GET: RequestHandler = async ({ locals, url, cookies }) => {
     return reply('Spotify sent an incomplete answer. Start the sign-in again.', 502);
   }
 
-  const value = await encode({
-    token: {
-      login,
-      accessToken: tokens.access_token,
-      refreshToken: tokens.refresh_token,
-      expiresAt: Math.floor(Date.now() / 1000) + (tokens.expires_in ?? 3600)
-    },
-    secret: authSecret,
-    salt: TOKEN_COOKIE,
-    maxAge: TOKEN_MAX_AGE_S
-  });
-  cookies.set(TOKEN_COOKIE, value, {
-    path: COOKIE_PATH,
-    httpOnly: true,
-    sameSite: 'lax',
-    secure: url.protocol === 'https:',
-    maxAge: TOKEN_MAX_AGE_S
+  await saveSpotifyToken(cookies, url, authSecret, {
+    login,
+    accessToken: tokens.access_token,
+    refreshToken: tokens.refresh_token,
+    expiresAt: Math.floor(Date.now() / 1000) + (tokens.expires_in ?? 3600)
   });
 
   return reply('Spotify sign-in saved. You can go back to your dashboard.', 200);

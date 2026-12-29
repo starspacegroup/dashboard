@@ -1,4 +1,4 @@
-import { encode } from '@auth/core/jwt';
+import { decode, encode } from '@auth/core/jwt';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockEnv = vi.hoisted(() => ({}) as Record<string, string>);
@@ -79,19 +79,59 @@ describe('/api/spotify', () => {
 			.mockResolvedValueOnce(
 				new Response(JSON.stringify({ is_playing: true, item: { type: 'track', name: 'Song' } }))
 			)
-			.mockResolvedValueOnce(noContent())
-			.mockResolvedValueOnce(new Response('{}', { status: 401 }));
+			.mockResolvedValueOnce(noContent());
 		const answer = async () => (await GET(event(true, cookie))).json();
 
 		expect(await answer()).toMatchObject({ playing: true, track: { name: 'Song' } });
 		expect(await answer()).toEqual({ configured: true, playing: false });
-		expect(await answer()).toEqual({ configured: true, connected: false });
 		delete mockEnv.AUTH_SECRET;
 		for (const [url, init] of fetchMock.mock.calls) {
 			expect(url).toContain('/currently-playing');
 			expect(init.headers.Authorization).toBe('Bearer mine');
 		}
-		expect(fetchMock).toHaveBeenCalledTimes(3);
+		expect(fetchMock).toHaveBeenCalledTimes(2);
+	});
+
+	it('refreshes a rejected user token once, saves it, and asks to connect if that fails', async () => {
+		delete mockEnv.SPOTIFY_REFRESH_TOKEN;
+		mockEnv.AUTH_SECRET = 'test-auth-secret';
+		const key = { secret: 'test-auth-secret', salt: 'spotify-token' };
+		const cookie = await encode({
+			token: { login: 'alice', accessToken: 'old', refreshToken: 'r' },
+			...key
+		});
+		const set = vi.fn();
+		const answer = async () =>
+			(
+				await GET({
+					locals: { auth: async () => ({ user: { login: 'alice' } }) },
+					cookies: { get: () => cookie, set },
+					url: new URL('https://dash.test/api/spotify')
+				} as never)
+			).json();
+		const rejected = () => new Response('{}', { status: 401 });
+
+		fetchMock
+			.mockResolvedValueOnce(rejected())
+			.mockResolvedValueOnce(tokenOk())
+			.mockResolvedValueOnce(noContent());
+		expect(await answer()).toEqual({ configured: true, playing: false });
+		expect(fetchMock.mock.calls[1][1].body.toString()).toBe(
+			'grant_type=refresh_token&refresh_token=r'
+		);
+		expect(fetchMock.mock.calls[2][1].headers.Authorization).toBe('Bearer at');
+		expect(await decode({ token: set.mock.calls[0][1], ...key })).toMatchObject({
+			login: 'alice',
+			accessToken: 'at',
+			refreshToken: 'r'
+		});
+
+		fetchMock
+			.mockResolvedValueOnce(rejected())
+			.mockResolvedValueOnce(new Response('{}', { status: 400 }));
+		expect(await answer()).toEqual({ configured: true, connected: false });
+		expect(set).toHaveBeenCalledTimes(1);
+		delete mockEnv.AUTH_SECRET;
 	});
 
 	it('returns the current track', async () => {
