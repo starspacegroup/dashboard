@@ -54,28 +54,76 @@ async function fetchPlaylists(headers: Record<string, string>): Promise<Playlist
 }
 
 /**
- * Whether the cookie `/api/spotify/callback` set holds tokens for this user. It
- * outlives a sign-out, so another user's cookie counts as none.
+ * The tokens the cookie `/api/spotify/callback` set holds for this user, or null.
+ * It outlives a sign-out, so another user's cookie counts as none.
  */
-async function hasStoredToken(
+async function storedToken(
   cookie: string | undefined,
   secret: string,
   login: string | undefined
-): Promise<boolean> {
-  if (!cookie || !login) return false;
+): Promise<{ accessToken: string } | null> {
+  if (!cookie || !login) return null;
   try {
     const token = await decode({ token: cookie, secret, salt: TOKEN_COOKIE });
-    return token?.login === login && !!token.refreshToken;
+    if (token?.login !== login || !token.refreshToken) return null;
+    return { accessToken: String(token.accessToken ?? '') };
   } catch {
-    return false;
+    return null;
+  }
+}
+
+/** What a 200 or 204 from the player says. A non-track item (ad, podcast) is nothing playing. */
+async function readPlayer(res: Response) {
+  if (res.status === 204) return { playing: false };
+  const data = (await res.json()) as {
+    is_playing?: boolean;
+    item?: {
+      type?: string;
+      name?: string;
+      artists?: { name: string }[];
+      album?: { name?: string; images?: { url: string }[] };
+      external_urls?: { spotify?: string };
+    } | null;
+  };
+  const item = data.item;
+  if (!item || item.type !== 'track') return { playing: false };
+  return {
+    playing: !!data.is_playing,
+    track: {
+      name: item.name ?? '',
+      artists: (item.artists ?? []).map((a) => a.name).join(', '),
+      album: item.album?.name ?? '',
+      image: item.album?.images?.[0]?.url ?? null,
+      url: item.external_urls?.spotify ?? null
+    }
+  };
+}
+
+/**
+ * Now-playing for a user's own stored access token. It is not refreshed yet, so
+ * once Spotify rejects it the user is asked to connect again.
+ */
+async function userNowPlaying(accessToken: string): Promise<Response> {
+  try {
+    const res = await fetchWithTimeout(NOW_PLAYING_URL, {
+      headers: { Authorization: 'Bearer ' + accessToken }
+    });
+    if (res.status === 401) return json({ configured: true, connected: false });
+    if (!res.ok) {
+      return json({ configured: true, error: 'Spotify is unavailable' }, { status: 502 });
+    }
+    return json({ configured: true, ...(await readPlayer(res)) });
+  } catch {
+    return json({ configured: true, error: 'Spotify is unreachable' }, { status: 502 });
   }
 }
 
 /**
- * A user who signed in to Spotify themselves gets `{ connected: true }`; nothing
- * reads their Spotify data yet. Everyone else gets now-playing for the one account
- * the operator configured, or, without one, `{ connected: false }` when sign-in
- * is set up and `{ configured: false }` when it is not.
+ * With a shared player (the one account the operator configured), a user who
+ * signed in to Spotify themselves gets `{ connected: true }` and everyone else
+ * gets the shared player. Without one, a signed-in user gets their own
+ * now-playing, and others get `{ connected: false }` when sign-in is set up and
+ * `{ configured: false }` when it is not.
  * Env is read per request (like /api/maps-config), so credentials added after
  * deploy take effect without a rebuild.
  */
@@ -91,8 +139,9 @@ export const GET: RequestHandler = async ({ locals, cookies }) => {
   const authSecret = (env.AUTH_SECRET ?? '').trim();
   const canSignIn = !!(clientId && clientSecret && authSecret);
   const login = (session.user as { login?: string }).login;
-  if (canSignIn && (await hasStoredToken(cookies.get(TOKEN_COOKIE), authSecret, login))) {
-    return json({ configured: true, connected: true });
+  const own = canSignIn ? await storedToken(cookies.get(TOKEN_COOKIE), authSecret, login) : null;
+  if (own) {
+    return refreshToken ? json({ configured: true, connected: true }) : userNowPlaying(own.accessToken);
   }
   if (!clientId || !clientSecret || !refreshToken) {
     return json(canSignIn ? { configured: true, connected: false } : { configured: false });
@@ -129,40 +178,11 @@ export const GET: RequestHandler = async ({ locals, cookies }) => {
     const res = await fetchWithTimeout(NOW_PLAYING_URL, { headers });
     // A token Spotify no longer accepts is dropped, so the next poll swaps for a fresh one.
     if (res.status === 401) tokenCache = null;
-    // 204: nothing is playing. A non-track item (ad, podcast) is treated the same.
-    if (res.status === 204) {
-      return json({ configured: true, playing: false, playlists: await fetchPlaylists(headers) });
-    }
     if (!res.ok) {
       return json({ configured: true, error: 'Spotify is unavailable' }, { status: 502 });
     }
-    const data = (await res.json()) as {
-      is_playing?: boolean;
-      item?: {
-        type?: string;
-        name?: string;
-        artists?: { name: string }[];
-        album?: { name?: string; images?: { url: string }[] };
-        external_urls?: { spotify?: string };
-      } | null;
-    };
-    const item = data.item;
-    const playlists = await fetchPlaylists(headers);
-    if (!item || item.type !== 'track') {
-      return json({ configured: true, playing: false, playlists });
-    }
-    return json({
-      configured: true,
-      playing: !!data.is_playing,
-      playlists,
-      track: {
-        name: item.name ?? '',
-        artists: (item.artists ?? []).map((a) => a.name).join(', '),
-        album: item.album?.name ?? '',
-        image: item.album?.images?.[0]?.url ?? null,
-        url: item.external_urls?.spotify ?? null
-      }
-    });
+    const player = await readPlayer(res);
+    return json({ configured: true, ...player, playlists: await fetchPlaylists(headers) });
   } catch {
     return json({ configured: true, error: 'Spotify is unreachable' }, { status: 502 });
   }
