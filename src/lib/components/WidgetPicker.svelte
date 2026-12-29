@@ -2,6 +2,7 @@
 	import { fly, fade } from 'svelte/transition';
 	import { widgets, sections, pendingSetupWidgetId } from '$lib/stores/widgets';
 	import { revealWidget } from '$lib/utils/revealWidget';
+	import { moveSelection } from '$lib/utils/listSelection';
 	import { newWidget as makeWidget } from '$lib/utils/newWidget';
 	import type { Widget } from '$lib/types/widget';
 	import { isAnalyticsConnected } from '$lib/stores/analyticsConnection';
@@ -143,6 +144,13 @@
 		return list;
 	})();
 
+	// A new search is a new list: highlight its first row, or Enter would pick
+	// whatever position the old list left behind.
+	$: {
+		searchQuery;
+		selectedIndex = 0;
+	}
+
 	$: {
 		// Update sections list whenever sections change
 		sectionsList = $sections.map(s => s.id).sort((a, b) => a - b);
@@ -182,13 +190,13 @@
 			}
 		} else if (event.key === 'ArrowDown') {
 			event.preventDefault();
-			selectedIndex = (selectedIndex + 1) % filteredWidgets.length;
+			selectedIndex = moveSelection(selectedIndex, 1, filteredWidgets.length);
 		} else if (event.key === 'ArrowUp') {
 			event.preventDefault();
-			selectedIndex = selectedIndex === 0 ? filteredWidgets.length - 1 : selectedIndex - 1;
+			selectedIndex = moveSelection(selectedIndex, -1, filteredWidgets.length);
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
-			if (filteredWidgets.length > 0) {
+			if (filteredWidgets[selectedIndex]) {
 				addWidget(filteredWidgets[selectedIndex]);
 			}
 		} else if (event.key === 'Tab') {

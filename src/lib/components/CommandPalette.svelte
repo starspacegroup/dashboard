@@ -8,6 +8,7 @@
 	import WeatherWidget from '$lib/components/WeatherWidget.svelte';
 	import { goToWidget } from '$lib/stores/widgetCommands';
 	import { revealWidget } from '$lib/utils/revealWidget';
+	import { moveSelection } from '$lib/utils/listSelection';
 	import { findWeatherWidgetAt, looksLikePlaceQuery, newWeatherWidget, type Place } from '$lib/utils/placeSearch';
 
 	export let isOpen = false;
@@ -269,10 +270,10 @@
 			}
 		} else if (event.key === 'ArrowDown') {
 			event.preventDefault();
-			selectedIndex = (selectedIndex + 1) % filteredCommands.length;
+			selectedIndex = moveSelection(selectedIndex, 1, filteredCommands.length);
 		} else if (event.key === 'ArrowUp') {
 			event.preventDefault();
-			selectedIndex = selectedIndex === 0 ? filteredCommands.length - 1 : selectedIndex - 1;
+			selectedIndex = moveSelection(selectedIndex, -1, filteredCommands.length);
 		} else if (event.key === 'Enter') {
 			event.preventDefault();
 			const picked = filteredCommands[selectedIndex];
