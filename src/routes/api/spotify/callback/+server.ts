@@ -17,7 +17,7 @@ function reply(message: string, status: number): Response {
  * Where Spotify returns the user after `/api/spotify/login`. The tokens are kept
  * the way Auth.js keeps the GitHub ones: in an encrypted, httpOnly cookie under
  * AUTH_SECRET, never in the page or in KV. The cookie outlives a sign-out, so a
- * reader must check that its `login` is the signed-in user's. Nothing reads it yet.
+ * reader must check that its `login` is the signed-in user's, as `/api/spotify` does.
  */
 export const GET: RequestHandler = async ({ locals, url, cookies }) => {
   const session = await locals.auth();
