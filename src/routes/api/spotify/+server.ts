@@ -140,7 +140,7 @@ async function readPlayer(res: Response) {
 }
 
 /**
- * Now-playing for a user's own stored token. An expired or rejected access token
+ * Now-playing and recent playlists for a user's own stored token. An expired or rejected access token
  * is refreshed once; the user is asked to connect again only if that gives nothing
  * or Spotify rejects the new token too.
  */
@@ -165,17 +165,18 @@ async function userNowPlaying(
     if (!res.ok) {
       return json({ configured: true, error: 'Spotify is unavailable' }, { status: 502 });
     }
-    return json({ configured: true, ...(await readPlayer(res)) });
+    const playing = await readPlayer(res);
+    const headers = { Authorization: 'Bearer ' + current.accessToken };
+    return json({ configured: true, ...playing, playlists: await fetchPlaylists(headers) });
   } catch {
     return json({ configured: true, error: 'Spotify is unreachable' }, { status: 502 });
   }
 }
 
 /**
- * With a shared player (the one account the operator configured), a user who
- * signed in to Spotify themselves gets `{ connected: true }` and everyone else
- * gets the shared player. Without one, a signed-in user gets their own
- * now-playing, and others get `{ connected: false }` when sign-in is set up and
+ * A user who signed in to Spotify themselves gets their own player and playlists.
+ * Everyone else gets the shared player (the one account the operator configured);
+ * without one they get `{ connected: false }` when sign-in is set up and
  * `{ configured: false }` when it is not.
  * Env is read per request (like /api/maps-config), so credentials added after
  * deploy take effect without a rebuild.
@@ -194,7 +195,6 @@ export const GET: RequestHandler = async ({ locals, cookies, url }) => {
   const login = (session.user as { login?: string }).login;
   const own = canSignIn ? await storedToken(cookies.get(TOKEN_COOKIE), authSecret, login) : null;
   if (own) {
-    if (refreshToken) return json({ configured: true, connected: true });
     return userNowPlaying(own, async () => {
       const fresh = await refreshUserToken(own, clientId, clientSecret);
       if (fresh) await saveSpotifyToken(cookies, url, authSecret, fresh);

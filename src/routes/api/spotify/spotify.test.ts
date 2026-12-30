@@ -1,4 +1,5 @@
 import { decode, encode } from '@auth/core/jwt';
+import * as fc from 'fast-check';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const mockEnv = vi.hoisted(() => ({}) as Record<string, string>);
@@ -56,9 +57,6 @@ describe('/api/spotify', () => {
 			});
 		const answer = async (cookie?: string) => (await GET(event(true, cookie))).json();
 
-		mockEnv.SPOTIFY_REFRESH_TOKEN = 'refresh';
-		expect(await answer(await stored('alice'))).toEqual({ configured: true, connected: true });
-		delete mockEnv.SPOTIFY_REFRESH_TOKEN;
 		for (const cookie of [undefined, 'garbage', await stored('bob')]) {
 			expect(await answer(cookie)).toEqual({ configured: true, connected: false });
 		}
@@ -67,29 +65,60 @@ describe('/api/spotify', () => {
 		expect(fetchMock).not.toHaveBeenCalled();
 	});
 
-	it('without a shared player, reads what the user plays with their own token', async () => {
-		delete mockEnv.SPOTIFY_REFRESH_TOKEN;
-		mockEnv.AUTH_SECRET = 'test-auth-secret';
-		const cookie = await encode({
-			token: { login: 'alice', accessToken: 'mine', refreshToken: 'r' },
-			secret: 'test-auth-secret',
-			salt: 'spotify-token'
-		});
-		fetchMock
-			.mockResolvedValueOnce(
-				new Response(JSON.stringify({ is_playing: true, item: { type: 'track', name: 'Song' } }))
-			)
-			.mockResolvedValueOnce(noContent());
-		const answer = async () => (await GET(event(true, cookie))).json();
+	// With or without a shared player: a user's own sign-in wins.
+	it.each(['refresh', ''])(
+		'shows a signed-in user their own player and playlists (shared token "%s")',
+		async (shared) => {
+			mockEnv.SPOTIFY_REFRESH_TOKEN = shared;
+			mockEnv.AUTH_SECRET = 'test-auth-secret';
+			const cookie = await encode({
+				token: { login: 'alice', accessToken: 'mine', refreshToken: 'r' },
+				secret: 'test-auth-secret',
+				salt: 'spotify-token'
+			});
+			fetchMock
+				.mockResolvedValueOnce(
+					new Response(JSON.stringify({ is_playing: true, item: { type: 'track', name: 'Song' } }))
+				)
+				.mockResolvedValueOnce(new Response(JSON.stringify({ items: [{ name: 'Mix' }] })));
 
-		expect(await answer()).toMatchObject({ playing: true, track: { name: 'Song' } });
-		expect(await answer()).toEqual({ configured: true, playing: false });
-		delete mockEnv.AUTH_SECRET;
-		for (const [url, init] of fetchMock.mock.calls) {
-			expect(url).toContain('/currently-playing');
-			expect(init.headers.Authorization).toBe('Bearer mine');
+			expect(await (await GET(event(true, cookie))).json()).toMatchObject({
+				configured: true,
+				playing: true,
+				track: { name: 'Song' },
+				playlists: [{ name: 'Mix', image: null, url: null }]
+			});
+			delete mockEnv.AUTH_SECRET;
+			expect(fetchMock.mock.calls.map(([url]) => url)).toEqual([
+				expect.stringContaining('/currently-playing'),
+				expect.stringContaining('/me/playlists')
+			]);
+			for (const [, init] of fetchMock.mock.calls) {
+				expect(init.headers.Authorization).toBe('Bearer mine');
+			}
 		}
-		expect(fetchMock).toHaveBeenCalledTimes(2);
+	);
+
+	it("never uses another user's stored token", async () => {
+		mockEnv.AUTH_SECRET = 'test-auth-secret';
+		await fc.assert(
+			fc.asyncProperty(
+				fc.string({ minLength: 1 }).filter((login) => login !== 'alice'),
+				async (login) => {
+					const cookie = await encode({
+						token: { login, accessToken: 'theirs', refreshToken: 'their-refresh' },
+						secret: 'test-auth-secret',
+						salt: 'spotify-token'
+					});
+					fetchMock.mockReset();
+					fetchMock.mockImplementation(async () => tokenOk());
+					await GET(event(true, cookie));
+					expect(JSON.stringify(fetchMock.mock.calls)).not.toMatch(/theirs|their-refresh/);
+				}
+			),
+			{ numRuns: 25 }
+		);
+		delete mockEnv.AUTH_SECRET;
 	});
 
 	it('refreshes a rejected user token once, saves it, and asks to connect if that fails', async () => {
@@ -114,8 +143,9 @@ describe('/api/spotify', () => {
 		fetchMock
 			.mockResolvedValueOnce(rejected())
 			.mockResolvedValueOnce(tokenOk())
-			.mockResolvedValueOnce(noContent());
-		expect(await answer()).toEqual({ configured: true, playing: false });
+			.mockResolvedValueOnce(noContent())
+			.mockResolvedValueOnce(new Response('{}', { status: 403 }));
+		expect(await answer()).toEqual({ configured: true, playing: false, playlists: [] });
 		expect(fetchMock.mock.calls[1][1].body.toString()).toBe(
 			'grant_type=refresh_token&refresh_token=r'
 		);
