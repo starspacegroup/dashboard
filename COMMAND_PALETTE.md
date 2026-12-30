@@ -10,6 +10,7 @@ commands and search functionality.
 ### Opening the Command Palette
 
 - Press the **ESC** key anywhere in the app to toggle the command palette
+  (with a settings panel or a picker open, ESC closes that and nothing else)
 - Click the **⌘** button in the header navigation
 
 ### Available Commands

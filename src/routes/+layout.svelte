@@ -12,6 +12,7 @@
 	import ThemeToggle from '$lib/components/ThemeToggle.svelte';
 	import { weatherSettings } from '$lib/stores/weatherSettings';
 	import { syncWidgetCommands } from '$lib/stores/widgetCommands';
+	import { ESCAPE_LAYER_SELECTOR, paletteEscape } from '$lib/utils/escapeKey';
 	import { onMount } from 'svelte';
 
 	export let data;
@@ -24,24 +25,22 @@
 	onMount(() => {
 		theme.initialize();
 
-		// Global keyboard handler for Esc key
-		function handleGlobalKeyDown(event: KeyboardEvent) {
-			if (event.key === 'Escape') {
-				// Only open the palette if it's not already open
-				// Let the CommandPalette component handle closing itself
-				if (!commandPaletteOpen) {
-					event.preventDefault();
-					commandPaletteOpen = true;
-				}
-			}
-		}
+		// Global keyboard handler for Esc key. An open panel or picker takes the
+		// key for itself; the CommandPalette handles closing itself.
+		const escape = paletteEscape({
+			layerOpen: () => document.querySelector(ESCAPE_LAYER_SELECTOR) !== null,
+			paletteOpen: () => commandPaletteOpen,
+			openPalette: openCommandPalette
+		});
 
-		window.addEventListener('keydown', handleGlobalKeyDown);
+		window.addEventListener('keydown', escape.capture, true);
+		window.addEventListener('keydown', escape.bubble);
 		const stopWidgetCommands = syncWidgetCommands();
 
 		return () => {
 			stopWidgetCommands();
-			window.removeEventListener('keydown', handleGlobalKeyDown);
+			window.removeEventListener('keydown', escape.capture, true);
+			window.removeEventListener('keydown', escape.bubble);
 		};
 	});
 

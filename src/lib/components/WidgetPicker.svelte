@@ -223,11 +223,19 @@
 	$: if (isOpen && searchInput) {
 		setTimeout(() => searchInput.focus(), 0);
 	}
+
+	// Escape with focus outside the search box (the box stops its own Escape)
+	function handleWindowKeyDown(event: KeyboardEvent) {
+		if (isOpen && event.key === 'Escape') closeAndReset();
+	}
 </script>
 
+<svelte:window on:keydown={handleWindowKeyDown} />
+
 {#if isOpen}
-	<div 
-		class="widget-picker-backdrop" 
+	<div
+		data-escape-layer
+		class="widget-picker-backdrop"
 		on:click={handleBackdropClick}
 		transition:fade={{ duration: 150 }}
 		role="presentation"

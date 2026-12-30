@@ -135,8 +135,9 @@
 <svelte:window on:keydown={handleKeydown} />
 
 {#if isOpen}
-	<div 
-		class="modal-backdrop" 
+	<div
+		data-escape-layer
+		class="modal-backdrop"
 		role="presentation"
 		on:click={handleBackdropClick}
 		on:keydown={handleKeydown}
