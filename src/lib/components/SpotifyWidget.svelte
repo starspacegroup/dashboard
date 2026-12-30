@@ -28,6 +28,8 @@
 	let configured = true;
 	// False when the user still has to sign in to Spotify.
 	let connected: boolean | undefined;
+	// True on the shared player when the user could sign in with their own account.
+	let canConnect = false;
 	let playing = false;
 	let track: Track | null = null;
 	let error = '';
@@ -39,6 +41,7 @@
 			const body = await res.json();
 			configured = body.configured !== false;
 			connected = body.connected;
+			canConnect = !!body.canConnect;
 			error = res.ok ? '' : body.error || 'Spotify is unavailable';
 			playing = !!body.playing;
 			track = body.track ?? null;
@@ -105,6 +108,11 @@
 			</ul>
 		</div>
 	{/if}
+	{#if !loading && canConnect}
+		<p class="state connect-own">
+			<a href="/api/spotify/login" data-sveltekit-reload>Connect your own Spotify account</a>
+		</p>
+	{/if}
 </div>
 
 <style>
@@ -167,6 +175,9 @@
 	}
 	.state a {
 		color: var(--primary-color);
+	}
+	.connect-own {
+		font-size: 0.85rem;
 	}
 	.muted {
 		color: var(--text-secondary);

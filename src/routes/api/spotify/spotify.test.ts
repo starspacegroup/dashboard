@@ -164,6 +164,17 @@ describe('/api/spotify', () => {
 		delete mockEnv.AUTH_SECRET;
 	});
 
+	it.each([200, 400])('offers sign-in on the shared player (token swap %i)', async (status) => {
+		mockEnv.SPOTIFY_REFRESH_TOKEN = 'offer-' + status;
+		mockEnv.AUTH_SECRET = 'test-auth-secret';
+		fetchMock
+			.mockResolvedValueOnce(new Response(JSON.stringify({ access_token: 'at' }), { status }))
+			.mockResolvedValueOnce(noContent())
+			.mockResolvedValueOnce(new Response('{}'));
+		expect(await (await GET(event())).json()).toMatchObject({ canConnect: true });
+		delete mockEnv.AUTH_SECRET;
+	});
+
 	it('returns the current track', async () => {
 		fetchMock.mockResolvedValueOnce(tokenOk()).mockResolvedValueOnce(
 			new Response(
