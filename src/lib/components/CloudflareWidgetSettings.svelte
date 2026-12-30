@@ -230,6 +230,7 @@
 
 {#if isOpen}
 	<div
+		data-escape-layer
 		class="modal-backdrop"
 		role="presentation"
 		on:click={handleBackdropClick}

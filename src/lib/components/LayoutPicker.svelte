@@ -435,7 +435,7 @@
 
 {#if isOpen}
 	<!-- svelte-ignore a11y-click-events-have-key-events -->
-	<div class="modal-backdrop" on:click={handleBackdropClick} role="button" tabindex="-1">
+	<div class="modal-backdrop" data-escape-layer on:click={handleBackdropClick} role="button" tabindex="-1">
 		<div class="modal-content" role="dialog" aria-labelledby="layout-picker-title">
 			<div class="modal-header">
 				<h2 id="layout-picker-title">Choose a Layout</h2>
