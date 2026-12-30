@@ -437,6 +437,31 @@
 		opacity: 1;
 	}
 	
+	.reset-section {
+		margin-top: 1rem;
+		display: flex;
+		justify-content: center;
+	}
+
+	.reset-section button {
+		min-height: 2.5rem;
+		padding: 0.5rem 1rem;
+		font: inherit;
+		font-size: 0.875rem;
+		font-weight: 600;
+		background: transparent;
+		color: var(--text-secondary);
+		border: 1px solid var(--border);
+		border-radius: 8px;
+		cursor: pointer;
+		transition: all var(--transition-fast) var(--ease-out);
+	}
+
+	.reset-section button:hover {
+		border-color: var(--primary-color);
+		color: var(--text-primary);
+	}
+
 	.section-description strong {
 		color: var(--primary-color);
 		font-weight: 600;

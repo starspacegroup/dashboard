@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 
 /**
  * Volatile, display-only widget titles that must NOT be persisted or synced.
@@ -35,17 +35,21 @@ function sameTitle(a: LiveTitle | undefined, b: LiveTitle): boolean {
 	);
 }
 
-/** Set a widget's display-only title (no-op if unchanged, to avoid churn). */
+// A store holding an object tells its subscribers on every `update`, even when
+// the same object comes back. So these two only write when something changed: a
+// widget that sets its title in response would otherwise loop and freeze the page.
+
+/** Set a widget's display-only title (no-op if unchanged). */
 export function setLiveTitle(id: string, title: LiveTitle) {
-	liveTitles.update((m) => (sameTitle(m[id], title) ? m : { ...m, [id]: title }));
+	const titles = get(liveTitles);
+	if (!sameTitle(titles[id], title)) liveTitles.set({ ...titles, [id]: title });
 }
 
 /** Drop a widget's live title (e.g. on disconnect), falling back to widget.title. */
 export function clearLiveTitle(id: string) {
-	liveTitles.update((m) => {
-		if (!(id in m)) return m;
-		const next = { ...m };
-		delete next[id];
-		return next;
-	});
+	const titles = get(liveTitles);
+	if (!(id in titles)) return;
+	const next = { ...titles };
+	delete next[id];
+	liveTitles.set(next);
 }

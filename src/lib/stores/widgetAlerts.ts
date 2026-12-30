@@ -1,4 +1,4 @@
-import { writable } from 'svelte/store';
+import { get, writable } from 'svelte/store';
 
 /**
  * Volatile, display-only active-alert state per widget — NOT persisted or synced.
@@ -64,32 +64,32 @@ export function alertColorFor(severity: string): string {
 
 /** Publish a widget's active alerts (no-op if unchanged, to avoid render churn). */
 export function setWidgetAlerts(id: string, alerts: WidgetAlert[]) {
-	widgetAlerts.update((m) => {
-		const prev = m[id];
-		if (
-			prev &&
-			prev.length === alerts.length &&
-			prev.every(
-				(p, i) =>
-					p.event === alerts[i].event &&
-					p.severity === alerts[i].severity &&
-					p.endsText === alerts[i].endsText &&
-					p.description === alerts[i].description &&
-					p.instruction === alerts[i].instruction
-			)
-		) {
-			return m;
-		}
-		return { ...m, [id]: alerts };
-	});
+	// Write only on a change. `update` tells subscribers even when it returns the
+	// same object, and a widget publishing in response would loop and freeze the page.
+	const all = get(widgetAlerts);
+	const prev = all[id];
+	if (
+		prev &&
+		prev.length === alerts.length &&
+		prev.every(
+			(p, i) =>
+				p.event === alerts[i].event &&
+				p.severity === alerts[i].severity &&
+				p.endsText === alerts[i].endsText &&
+				p.description === alerts[i].description &&
+				p.instruction === alerts[i].instruction
+		)
+	) {
+		return;
+	}
+	widgetAlerts.set({ ...all, [id]: alerts });
 }
 
 /** Drop a widget's alert — alerts expired, widget destroyed, or location changed. */
 export function clearWidgetAlert(id: string) {
-	widgetAlerts.update((m) => {
-		if (!(id in m)) return m;
-		const next = { ...m };
-		delete next[id];
-		return next;
-	});
+	const all = get(widgetAlerts);
+	if (!(id in all)) return;
+	const next = { ...all };
+	delete next[id];
+	widgetAlerts.set(next);
 }

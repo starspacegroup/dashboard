@@ -5,6 +5,7 @@
 	import { get } from 'svelte/store';
 	import { widgets, sections } from '$lib/stores/widgets';
 	import Widget from '$lib/components/Widget.svelte';
+	import type { Widget as WidgetModel } from '$lib/types/widget';
 	import WeatherWidget from '$lib/components/WeatherWidget.svelte';
 	import { goToWidget } from '$lib/stores/widgetCommands';
 	import { revealWidget } from '$lib/utils/revealWidget';
@@ -196,6 +197,10 @@
 				collapsed: false
 			}
 		: null;
+	// The preview's widget is never handed null: while the palette fades out, the
+	// preview is still alive and would crash reading it.
+	let shownPreview: WidgetModel | undefined;
+	$: if (previewWidget) shownPreview = previewWidget;
 	$: activeWidgetId = weatherView ? '' : highlightedWidgetId;
 
 	function renderLive() {
@@ -333,11 +338,11 @@
 
 			{#if weatherView}
 				<div class="place-preview mini" aria-live="polite">
-					{#if previewWidget}
-						{#key previewWidget.id}
+					{#if shownPreview}
+						{#key shownPreview.id}
 							<div class="live-view-frame weather-frame" inert>
-								<Widget widget={previewWidget}>
-									<WeatherWidget widget={previewWidget} sideBySide />
+								<Widget widget={shownPreview}>
+									<WeatherWidget widget={shownPreview} sideBySide />
 								</Widget>
 							</div>
 						{/key}
