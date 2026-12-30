@@ -5,6 +5,7 @@
 	import type { LiveTitle } from '$lib/stores/liveTitles';
 	import { dialog } from '$lib/stores/dialog';
 	import { widgetAlerts, alertColorFor } from '$lib/stores/widgetAlerts';
+	import { holdToDrag } from '$lib/utils/holdToDrag';
 	import { createEventDispatcher, onDestroy } from 'svelte';
 	import AlertIcon from './AlertIcon.svelte';
 
@@ -187,14 +188,12 @@
 	
 	// Touch hold configuration
 	const TOUCH_HOLD_DURATION = 300; // ms to hold before drag starts
-	let touchHoldTimer: ReturnType<typeof setTimeout> | null = null;
-	let touchStartPos = { x: 0, y: 0 };
-	let _isTouchDragging = false;
-	
+	let touchDrag: ReturnType<typeof holdToDrag> | null = null;
+
 	onDestroy(() => {
 		stopAutoScroll();
 		removeDragGhost();
-		if (touchHoldTimer) clearTimeout(touchHoldTimer);
+		touchDrag?.cancel();
 	});
 	
 	function startDrag(clientX: number, clientY: number) {
@@ -357,7 +356,6 @@
 		isDragging = false;
 		isDraggingAny.set(false);
 		currentDropPosition = null;
-		_isTouchDragging = false;
 	}
 
 	function handleMouseDown(e: MouseEvent) {
@@ -379,55 +377,22 @@
 	// Touch event handlers
 	function handleTouchStart(e: TouchEvent) {
 		if (!(e.target as HTMLElement).closest('.drag-handle')) return;
-		
-		const touch = e.touches[0];
-		touchStartPos = { x: touch.clientX, y: touch.clientY };
-		
-		// Start a timer for tap-hold
-		touchHoldTimer = setTimeout(() => {
-			_isTouchDragging = true;
-			startDrag(touch.clientX, touch.clientY);
-			
-			// Provide haptic feedback if available
-			if (navigator.vibrate) {
-				navigator.vibrate(50);
-			}
-		}, TOUCH_HOLD_DURATION);
-	}
-	
-	function handleTouchMove(e: TouchEvent) {
-		const touch = e.touches[0];
-		
-		// If we haven't started dragging yet, check if we moved too much (cancel the hold)
-		if (!isDragging && touchHoldTimer) {
-			const dx = Math.abs(touch.clientX - touchStartPos.x);
-			const dy = Math.abs(touch.clientY - touchStartPos.y);
-			
-			// If moved more than 10px, cancel the hold timer
-			if (dx > 10 || dy > 10) {
-				clearTimeout(touchHoldTimer);
-				touchHoldTimer = null;
-			}
-			return;
-		}
-		
-		if (isDragging) {
-			e.preventDefault(); // Prevent scrolling while dragging
-			handleDragMove(touch.clientX, touch.clientY);
-		}
-	}
-	
-	function handleTouchEnd(e: TouchEvent) {
-		// Clear the hold timer
-		if (touchHoldTimer) {
-			clearTimeout(touchHoldTimer);
-			touchHoldTimer = null;
-		}
-		
-		if (isDragging) {
-			e.preventDefault();
-			endDrag(lastMouseX, lastMouseY);
-		}
+
+		touchDrag ??= holdToDrag(document, {
+			delay: TOUCH_HOLD_DURATION,
+			slop: 10,
+			start: (x, y) => {
+				startDrag(x, y);
+
+				// Provide haptic feedback if available
+				if (navigator.vibrate) {
+					navigator.vibrate(50);
+				}
+			},
+			move: handleDragMove,
+			drop: endDrag
+		});
+		touchDrag.begin(e.changedTouches[0]);
 	}
 
 	function toggleCollapse() {
@@ -448,15 +413,9 @@
 		if (isDragging) {
 			document.addEventListener('mousemove', handleMouseMove);
 			document.addEventListener('mouseup', handleMouseUp);
-			document.addEventListener('touchmove', handleTouchMove, { passive: false });
-			document.addEventListener('touchend', handleTouchEnd);
-			document.addEventListener('touchcancel', handleTouchEnd);
 		} else {
 			document.removeEventListener('mousemove', handleMouseMove);
 			document.removeEventListener('mouseup', handleMouseUp);
-			document.removeEventListener('touchmove', handleTouchMove);
-			document.removeEventListener('touchend', handleTouchEnd);
-			document.removeEventListener('touchcancel', handleTouchEnd);
 		}
 	}
 </script>
