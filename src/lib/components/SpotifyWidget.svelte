@@ -26,7 +26,7 @@
 	let playlists: Playlist[] = [];
 	let loading = true;
 	let configured = true;
-	// Per-user sign-in; unset when the operator's account is what is shown.
+	// False when the user still has to sign in to Spotify.
 	let connected: boolean | undefined;
 	let playing = false;
 	let track: Track | null = null;
@@ -66,8 +66,6 @@
 		<p class="state">Spotify is not configured on this dashboard.</p>
 	{:else if error}
 		<p class="error">{error}</p>
-	{:else if connected}
-		<p class="state">Spotify is connected.</p>
 	{:else if connected === false}
 		<p class="state">
 			<a href="/api/spotify/login" data-sveltekit-reload>Connect your Spotify account</a>
