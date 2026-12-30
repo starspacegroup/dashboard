@@ -41,6 +41,9 @@ requires a dev OAuth app whose callback is
 - **Layout**: `src/lib/components/ColumnLayout.svelte` - Grid-based layout with draggable sections
 - Widgets have `type`, `section` (which column), `order` (position within section), and optional `config`
 - Sections define a flexible grid layout (1-4 columns, spanning supported)
+- A widget's grip is picked up on touch by holding it (`utils/holdToDrag.ts`,
+  property-tested). The finger's listeners go on when it lands, not when the drag
+  starts, or a tap leaves a drag running with no finger down
 - Every save writes the widget list to `dashboard-widgets`, and a load reads that
   first. The per-layout-fingerprint copy (`dashboard-layout-widgets`) is only a
   fallback: it goes stale, because moving or resizing a section changes the
