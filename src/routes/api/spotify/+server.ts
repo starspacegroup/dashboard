@@ -205,6 +205,10 @@ export const GET: RequestHandler = async ({ locals, cookies, url }) => {
     return json(canSignIn ? { configured: true, connected: false } : { configured: false });
   }
 
+  // Every shared-player answer, failures included, says whether to offer sign-in.
+  const offer = canSignIn ? { canConnect: true } : {};
+  const shared = (body: object, init?: ResponseInit) => json({ ...body, ...offer }, init);
+
   try {
     const cacheKey = clientId + ':' + refreshToken;
     let accessToken =
@@ -221,11 +225,11 @@ export const GET: RequestHandler = async ({ locals, cookies, url }) => {
         body: new URLSearchParams({ grant_type: 'refresh_token', refresh_token: refreshToken })
       });
       if (!tokenRes.ok) {
-        return json({ configured: true, error: 'Spotify rejected the credentials' }, { status: 502 });
+        return shared({ configured: true, error: 'Spotify rejected the credentials' }, { status: 502 });
       }
       const tokenBody = (await tokenRes.json()) as { access_token?: string; expires_in?: number };
       if (!tokenBody.access_token) {
-        return json({ configured: true, error: 'Spotify sent no access token' }, { status: 502 });
+        return shared({ configured: true, error: 'Spotify sent no access token' }, { status: 502 });
       }
       accessToken = tokenBody.access_token;
       const lifetimeMs = Math.max(0, (tokenBody.expires_in ?? 0) - TOKEN_MARGIN_S) * 1000;
@@ -237,11 +241,11 @@ export const GET: RequestHandler = async ({ locals, cookies, url }) => {
     // A token Spotify no longer accepts is dropped, so the next poll swaps for a fresh one.
     if (res.status === 401) tokenCache = null;
     if (!res.ok) {
-      return json({ configured: true, error: 'Spotify is unavailable' }, { status: 502 });
+      return shared({ configured: true, error: 'Spotify is unavailable' }, { status: 502 });
     }
     const player = await readPlayer(res);
-    return json({ configured: true, ...player, playlists: await fetchPlaylists(headers) });
+    return shared({ configured: true, ...player, playlists: await fetchPlaylists(headers) });
   } catch {
-    return json({ configured: true, error: 'Spotify is unreachable' }, { status: 502 });
+    return shared({ configured: true, error: 'Spotify is unreachable' }, { status: 502 });
   }
 };

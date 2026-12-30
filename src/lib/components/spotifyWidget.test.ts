@@ -17,4 +17,10 @@ describe('Spotify widget', () => {
 		expect(unconnected).toContain('Connect your Spotify account');
 		expect(unconnected).not.toContain('SPOTIFY_');
 	});
+
+	it('offers sign-in under the shared player', () => {
+		const offer = read('./SpotifyWidget.svelte').match(/\{#if !loading && canConnect\}([\s\S]*?)\{\/if\}/)?.[1];
+		expect(offer).toContain('href="/api/spotify/login"');
+		expect(offer).toContain('Connect your own Spotify account');
+	});
 });
