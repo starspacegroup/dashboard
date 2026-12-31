@@ -2,6 +2,7 @@
 	import { onMount } from 'svelte';
 	import { browser } from '$app/environment';
 	import LocationPicker from './LocationPicker.svelte';
+	import { DEFAULT_TEMPERATURE_UNIT } from '$lib/utils/temperatureUnit';
 
 	export let isOpen = false;
 	export let onClose: () => void;
@@ -22,7 +23,7 @@
 
 	let selectedLocation: Location | null = null;
 	let selectedTemperatureUnit: 'celsius' | 'fahrenheit' | 'global' = 'global';
-	let globalTemperatureUnit: 'celsius' | 'fahrenheit' = 'fahrenheit';
+	let globalTemperatureUnit: 'celsius' | 'fahrenheit' = DEFAULT_TEMPERATURE_UNIT;
 	let modalElement: HTMLDivElement;
 	let isDragging = false;
 	let startY = 0;

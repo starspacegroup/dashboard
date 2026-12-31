@@ -8,6 +8,7 @@
 	import { weatherSettings } from '$lib/stores/weatherSettings';
 	import { revealWidget } from '$lib/utils/revealWidget';
 	import { latestOnly } from '$lib/utils/latestOnly';
+	import { DEFAULT_TEMPERATURE_UNIT } from '$lib/utils/temperatureUnit';
 	import { getSavedLocation, saveResolvedCoords, getPositionIfGranted } from '$lib/utils/geolocation';
 	import { setWidgetAlerts, clearWidgetAlert } from '$lib/stores/widgetAlerts';
 	import { setLiveTitle } from '$lib/stores/liveTitles';
@@ -271,7 +272,7 @@
 	let moonset = 0;
 	let timezone = '';
 	let timezoneOffset = 0; // Offset in seconds from UTC
-	let isCelsius = true;
+	let isCelsius = DEFAULT_TEMPERATURE_UNIT === 'celsius';
 	let cityName = '';
 	let sunPosition = { x: -100, y: -100 };
 	let moonPosition = { x: -100, y: -100 };
