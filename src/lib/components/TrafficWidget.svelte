@@ -6,6 +6,7 @@
 	import { widgets, pendingSetupWidgetId } from '$lib/stores/widgets';
 	import { weatherSettings } from '$lib/stores/weatherSettings';
 	import { revealWidget } from '$lib/utils/revealWidget';
+	import { loadGoogleMaps } from '$lib/utils/googleMaps';
 	import { getSavedLocation, saveResolvedCoords, getPositionIfGranted } from '$lib/utils/geolocation';
 
 	export let widget: Widget | undefined = undefined;
@@ -185,27 +186,9 @@
 		}
 	}
 	
-	// Load Google Maps JavaScript API
-	function loadGoogleMapsScript(): Promise<void> {
-		return new Promise((resolve, reject) => {
-			if (typeof google !== 'undefined' && google.maps) {
-				resolve();
-				return;
-			}
-			
-			const script = document.createElement('script');
-			script.src = `https://maps.googleapis.com/maps/api/js?key=${googleMapsApiKey}&v=weekly`;
-			script.async = true;
-			script.defer = true;
-			script.onload = () => resolve();
-			script.onerror = () => reject(new Error('Failed to load Google Maps API'));
-			document.head.appendChild(script);
-		});
-	}
-	
 	// Initialize Google Maps with traffic layer
 	function initMap() {
-		if (!mapContainer || !hasLocation) return;
+		if (map || !mapContainer || !hasLocation) return;
 		
 		const mapStyles = currentTheme === 'dark' ? darkMapStyles : lightMapStyles;
 		
@@ -374,19 +357,9 @@
 				return;
 			}
 			
-			// Load location data
+			// Load location data; the reactive block below builds the map once
+			// there is a location and a container for it.
 			await loadLocationData();
-			
-			// If we have a location, initialize the map
-			if (hasLocation) {
-				try {
-					await loadGoogleMapsScript();
-					initMap();
-				} catch (error) {
-					console.error('Error initializing Google Maps:', error);
-					apiKeyError = true;
-				}
-			}
 		})();
 		
 		// Listen for theme changes via MutationObserver
@@ -420,9 +393,9 @@
 		unsubSetupWatch();
 	});
 	
-	// Reinitialize map when location changes
+	// The one place a map is built
 	$: if (hasLocation && googleMapsApiKey && mapContainer && !map) {
-		loadGoogleMapsScript().then(() => {
+		loadGoogleMaps(googleMapsApiKey).then(() => {
 			initMap();
 		}).catch(error => {
 			console.error('Error loading Google Maps:', error);

@@ -72,6 +72,11 @@ requires a dev OAuth app whose callback is
   nav) is the one home for per-dashboard settings: columns, location access,
   temperature unit, Analytics connection, default location. Add new ones there.
 
+### Traffic widget: one Maps script, one map
+The Google Maps script is added only through `loadGoogleMaps` (`utils/googleMaps.ts`, property-tested), which
+every traffic widget shares; a failed load is retried by the next caller. `TrafficWidget.svelte` builds its map in
+one reactive block, so don't add a second call that loads or builds it.
+
 ### GitHub pull requests
 `+page.server.ts` runs four PR searches per (cache-missing) load: assigned,
 authored, review-requested, and **one** query covering every org — repeated
