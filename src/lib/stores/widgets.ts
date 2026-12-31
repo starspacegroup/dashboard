@@ -371,8 +371,9 @@ export interface OriginalLayout {
  * tell they were side by side. So the first change keeps the layout it started
  * from, and every later change is drawn from that, not from the last squeeze:
  * going back to the original count gives the original layout back exactly. The
- * original is ignored if its sections are not the current ones (a sync from
- * another device replaced them).
+ * original is ignored if the current layout is not the one it produces at this
+ * count: a sync from another device moved or replaced sections. Ids alone can't
+ * tell, because a rearrangement keeps them.
  */
 export function layoutForColumns(
 	current: Section[],
@@ -380,13 +381,19 @@ export function layoutForColumns(
 	to: number,
 	saved: OriginalLayout | null
 ): { sections: Section[]; original: OriginalLayout } {
-	const ids = (list: Section[]) => list.map((s) => s.id).sort((a, b) => a - b).join(',');
-	const original = saved && ids(saved.sections) === ids(current) ? saved : { columns: from, sections: current };
-	if (to === original.columns) return { sections: original.sections, original };
-	return {
-		sections: calculateSectionRows(scaleSectionsToColumns(original.sections, original.columns, to), to),
-		original
-	};
+	const drawnAt = (o: OriginalLayout, columns: number) =>
+		columns === o.columns
+			? o.sections
+			: calculateSectionRows(scaleSectionsToColumns(o.sections, o.columns, columns), columns);
+	// Both sides are packed, as sections are when they load
+	const cells = (list: Section[]) =>
+		calculateSectionRows(list, from)
+			.map((s) => `${s.id}:${s.gridColumn}:${s.gridColumnSpan}:${s.gridRow}`)
+			.sort()
+			.join();
+	const original =
+		saved && cells(drawnAt(saved, from)) === cells(current) ? saved : { columns: from, sections: current };
+	return { sections: drawnAt(original, to), original };
 }
 
 function loadOriginalLayout(): OriginalLayout | null {

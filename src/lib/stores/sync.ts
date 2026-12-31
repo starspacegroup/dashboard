@@ -266,6 +266,8 @@ function clearLocalState() {
 	}
 	localStorage.removeItem(LOCAL_META_KEY);
 	localStorage.removeItem(LOCAL_UNSENT_KEY);
+	// Not synced, but it is the previous user's layout
+	localStorage.removeItem('dashboard-original-layout');
 	lastPushedState = ''; // different user — forget the previous account's snapshot
 
 	// Per-widget weather caches hold the previous user's locations
