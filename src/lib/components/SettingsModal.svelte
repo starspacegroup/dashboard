@@ -3,6 +3,7 @@
 	import { browser } from '$app/environment';
 	import LocationPicker from './LocationPicker.svelte';
 	import { dialog } from '$lib/stores/dialog';
+	import { DEFAULT_TEMPERATURE_UNIT } from '$lib/utils/temperatureUnit';
 	import { requestAndSaveLocation } from '$lib/utils/geolocation';
 	import { analyticsConnection, isAnalyticsConnected } from '$lib/stores/analyticsConnection';
 	import { gridColumns, MIN_GRID_COLUMNS, MAX_GRID_COLUMNS } from '$lib/stores/widgets';
@@ -28,7 +29,7 @@
 	let translateY = 0;
 	let locationPermission: PermissionState | null = null;
 	let isRequestingLocation = false;
-	let globalTemperatureUnit: 'celsius' | 'fahrenheit' = 'fahrenheit';
+	let globalTemperatureUnit: 'celsius' | 'fahrenheit' = DEFAULT_TEMPERATURE_UNIT;
 	let isConnectingAnalytics = false;
 	const columnChoices = Array.from(
 		{ length: MAX_GRID_COLUMNS - MIN_GRID_COLUMNS + 1 },

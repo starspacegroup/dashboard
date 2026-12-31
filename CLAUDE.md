@@ -72,6 +72,11 @@ requires a dev OAuth app whose callback is
   nav) is the one home for per-dashboard settings: columns, location access,
   temperature unit, Analytics connection, default location. Add new ones there.
 
+### Temperature unit
+Weather payloads are Fahrenheit; anything that shows one converts through `utils/temperatureUnit.ts`
+(property-tested). Its `DEFAULT_TEMPERATURE_UNIT` is what an unsaved dashboard shows, and both settings
+panels start from it, so don't write a second default.
+
 ### Traffic widget: one Maps script, one map
 The Google Maps script is added only through `loadGoogleMaps` (`utils/googleMaps.ts`, property-tested), which
 every traffic widget shares; a failed load is retried by the next caller. `TrafficWidget.svelte` builds its map in

@@ -5,6 +5,13 @@
 	import { moonPhase as moonPhaseStore } from '$lib/stores/moonPhase';
 	import { clockSecond } from '$lib/stores/clock';
 	import { formatUtcOffset, newestWeather } from '$lib/utils/dataTable';
+	import {
+		DEFAULT_TEMPERATURE_UNIT,
+		TEMPERATURE_UNIT_KEY,
+		globalUnit,
+		inUnit,
+		type TemperatureUnit
+	} from '$lib/utils/temperatureUnit';
 
 	// Weather caches are per widget instance: `dashboard-weather-data-<id>`.
 	// This widget has no UI for choosing which weather widget it mirrors, so it
@@ -51,6 +58,8 @@
 	let temperature = 0;
 	let humidity = 0;
 	let dewPoint = 0;
+	let unit: TemperatureUnit = DEFAULT_TEMPERATURE_UNIT;
+	$: unitSymbol = unit === 'celsius' ? '°C' : '°F';
 	let location = '';
 	let hourlyData: HourlyData[] = [];
 	let sunrise = 0;
@@ -83,6 +92,7 @@
 			// widget refreshes — otherwise the table shows whatever was cached
 			// at mount for as long as the tab stays open.
 			function loadWeather() {
+				unit = globalUnit(localStorage.getItem(TEMPERATURE_UNIT_KEY));
 				const data = readWeatherCache();
 				hasWeather = !!data;
 				if (!data) {
@@ -107,6 +117,8 @@
 			}
 			loadWeather();
 			const weatherPoll = setInterval(loadWeather, 30_000);
+			// Settings announces a unit change; don't wait for the next poll
+			window.addEventListener('temperature-unit-changed', loadWeather);
 
 			// Load saved ZIP code
 			savedZipCode = localStorage.getItem('dashboard-zip-code') || '';
@@ -120,6 +132,7 @@
 			return () => {
 				unsubClock();
 				clearInterval(weatherPoll);
+				window.removeEventListener('temperature-unit-changed', loadWeather);
 			};
 		}
 	});
@@ -224,7 +237,7 @@
 				</tr>
 				<tr>
 					<td>Temperature</td>
-					<td>{temperature}°F</td>
+					<td>{inUnit(temperature, unit)}{unitSymbol}</td>
 				</tr>
 				<tr>
 					<td>Humidity</td>
@@ -232,7 +245,7 @@
 				</tr>
 				<tr>
 					<td>Dew Point</td>
-					<td>{dewPoint}°F</td>
+					<td>{inUnit(dewPoint, unit)}{unitSymbol}</td>
 				</tr>
 				{#if hourlyData.length > 0}
 				<tr>
