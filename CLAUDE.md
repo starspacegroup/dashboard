@@ -56,7 +56,10 @@ requires a dev OAuth app whose callback is
   rescales existing sections (`scaleSectionsToColumns`) — always from the layout
   as it was before the first count change (`layoutForColumns`, kept in
   `dashboard-original-layout` until any hand edit), so switching back restores
-  it exactly instead of re-spreading a lossy squeeze — and layout presets are
+  it exactly instead of re-spreading a lossy squeeze. The kept copy is not synced:
+  it is used only while the current layout is still the one it produces, so a
+  rearrangement synced from another device wins, and an account switch clears it.
+  Layout presets are
   drawn for 4 and scaled the same way when applied. `gridColumns.load()` must run
   before `sections.load()`: sections are packed against the count as they load.
 - The grid sizes itself to the window: `ColumnLayout` measures its own width
