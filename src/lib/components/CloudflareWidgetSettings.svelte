@@ -4,6 +4,7 @@
 	import { cloudflareSettings } from '$lib/stores/cloudflareSettings';
 	import { cloudflareCredentials } from '$lib/stores/cloudflareCredentials';
 	import { revealWidget } from '$lib/utils/revealWidget';
+	import { swipeToDismiss } from '$lib/utils/swipeToDismiss';
 
 	// ─── Create-token deep link (mirrors CloudflareWidget) ───
 	const TOKEN_PERMISSION_KEYS = [
@@ -179,9 +180,7 @@
 	}
 
 	// ─── Modal shell (mirrors WeatherWidgetSettings) ───
-	let isDragging = false;
-	let startY = 0;
-	let translateY = 0;
+	let sheetPull: number | null = null;
 
 	function close() {
 		const first = s.isFirstTimeSetup;
@@ -195,22 +194,6 @@
 
 	function handleBackdropClick(event: MouseEvent) {
 		if (event.target === event.currentTarget) close();
-	}
-	function handleTouchStart(event: TouchEvent) {
-		isDragging = true;
-		startY = event.touches[0].clientY;
-	}
-	function handleTouchMove(event: TouchEvent) {
-		if (!isDragging) return;
-		const diff = event.touches[0].clientY - startY;
-		if (diff > 0) translateY = diff;
-	}
-	function handleTouchEnd() {
-		if (!isDragging) return;
-		isDragging = false;
-		if (translateY > 100) close();
-		translateY = 0;
-		startY = 0;
 	}
 	function handleKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape' && isOpen) close();
@@ -234,27 +217,26 @@
 		class="modal-backdrop"
 		role="presentation"
 		on:click={handleBackdropClick}
-		on:touchstart={handleTouchStart}
-		on:touchmove={handleTouchMove}
-		on:touchend={handleTouchEnd}
 	>
-		<div class="modal-container" class:dragging={isDragging} style="transform: translateY({translateY}px)">
-			<div class="drag-handle"><div class="drag-bar"></div></div>
+		<div class="modal-container" class:dragging={sheetPull !== null} style="transform: translateY({sheetPull ?? 0}px)">
+			<div class="sheet-grip" use:swipeToDismiss={{ drag: (y) => (sheetPull = y), dismiss: close }}>
+				<div class="drag-handle"><div class="drag-bar"></div></div>
 
-			<div class="modal-header">
-				<div class="header-title">
-					<svg viewBox="0 0 48 32" width="26" height="18" aria-hidden="true">
-						<path fill="#f6821f" d="M35.9 20.2c.3-1 .2-1.9-.3-2.6-.4-.6-1.2-1-2.1-1l-17-.2c-.1 0-.2-.1-.3-.2 0-.1 0-.2.1-.2 0-.1.1-.2.3-.2l17.1-.2c2-.1 4.2-1.7 5-3.7l1-2.6c0-.1.1-.2 0-.3C35.6 3.3 30.9 0 25.4 0c-5.1 0-9.4 3.3-11 7.8-1-.8-2.4-1.2-3.8-1-2.6.3-4.6 2.4-4.9 5 0 .7 0 1.3.2 1.9C1.7 13.8 0 15.6 0 17.9c0 .2 0 .4.1.6 0 .1.1.2.2.2h31.4c.1 0 .2-.1.3-.2l.9-2.6z" />
-						<path fill="#fbad41" d="M40.6 9.3h-.5c-.1 0-.2.1-.2.2l-.6 2.1c-.3 1-.2 1.9.3 2.6.4.6 1.2 1 2.1 1l3.6.2c.1 0 .2.1.3.2 0 .1 0 .2-.1.2 0 .1-.1.2-.3.2l-3.8.2c-2 .1-4.2 1.7-5 3.7l-.2.7c-.1.1 0 .3.2.3h13c.1 0 .2-.1.2-.2.2-.8.4-1.7.4-2.6 0-4.9-4-8.9-9-8.9z" />
-					</svg>
-					<h2 class="modal-title">Cloudflare Settings</h2>
+				<div class="modal-header">
+					<div class="header-title">
+						<svg viewBox="0 0 48 32" width="26" height="18" aria-hidden="true">
+							<path fill="#f6821f" d="M35.9 20.2c.3-1 .2-1.9-.3-2.6-.4-.6-1.2-1-2.1-1l-17-.2c-.1 0-.2-.1-.3-.2 0-.1 0-.2.1-.2 0-.1.1-.2.3-.2l17.1-.2c2-.1 4.2-1.7 5-3.7l1-2.6c0-.1.1-.2 0-.3C35.6 3.3 30.9 0 25.4 0c-5.1 0-9.4 3.3-11 7.8-1-.8-2.4-1.2-3.8-1-2.6.3-4.6 2.4-4.9 5 0 .7 0 1.3.2 1.9C1.7 13.8 0 15.6 0 17.9c0 .2 0 .4.1.6 0 .1.1.2.2.2h31.4c.1 0 .2-.1.3-.2l.9-2.6z" />
+							<path fill="#fbad41" d="M40.6 9.3h-.5c-.1 0-.2.1-.2.2l-.6 2.1c-.3 1-.2 1.9.3 2.6.4.6 1.2 1 2.1 1l3.6.2c.1 0 .2.1.3.2 0 .1 0 .2-.1.2 0 .1-.1.2-.3.2l-3.8.2c-2 .1-4.2 1.7-5 3.7l-.2.7c-.1.1 0 .3.2.3h13c.1 0 .2-.1.2-.2.2-.8.4-1.7.4-2.6 0-4.9-4-8.9-9-8.9z" />
+						</svg>
+						<h2 class="modal-title">Cloudflare Settings</h2>
+					</div>
+					<button class="close-button" on:click={close} aria-label="Close">
+						<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<line x1="18" y1="6" x2="6" y2="18"></line>
+							<line x1="6" y1="6" x2="18" y2="18"></line>
+						</svg>
+					</button>
 				</div>
-				<button class="close-button" on:click={close} aria-label="Close">
-					<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-						<line x1="18" y1="6" x2="6" y2="18"></line>
-						<line x1="6" y1="6" x2="18" y2="18"></line>
-					</svg>
-				</button>
 			</div>
 
 			<div class="modal-content">
@@ -688,6 +670,7 @@
 			border-top: 1px solid var(--border);
 		}
 		.drag-handle { display: block; }
+		.sheet-grip { touch-action: none; }
 		.modal-header, .modal-content { padding: 1rem; }
 	}
 </style>

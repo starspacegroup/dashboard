@@ -4,6 +4,7 @@
 	import LocationPicker from './LocationPicker.svelte';
 	import { dialog } from '$lib/stores/dialog';
 	import { DEFAULT_TEMPERATURE_UNIT } from '$lib/utils/temperatureUnit';
+	import { swipeToDismiss } from '$lib/utils/swipeToDismiss';
 	import { requestAndSaveLocation } from '$lib/utils/geolocation';
 	import { analyticsConnection, isAnalyticsConnected } from '$lib/stores/analyticsConnection';
 	import { gridColumns, MIN_GRID_COLUMNS, MAX_GRID_COLUMNS } from '$lib/stores/widgets';
@@ -23,10 +24,7 @@
 	let selectedLocation: Location | null = null;
 	let savedLocation: Location | null = null;
 	let modalElement: HTMLDivElement;
-	let isDragging = false;
-	let startY = 0;
-	let currentY = 0;
-	let translateY = 0;
+	let sheetPull: number | null = null;
 	let locationPermission: PermissionState | null = null;
 	let isRequestingLocation = false;
 	let globalTemperatureUnit: 'celsius' | 'fahrenheit' = DEFAULT_TEMPERATURE_UNIT;
@@ -173,39 +171,6 @@
 		}
 	}
 
-	// Handle touch/drag to dismiss (mobile)
-	function handleTouchStart(event: TouchEvent) {
-		isDragging = true;
-		startY = event.touches[0].clientY;
-		currentY = startY;
-	}
-
-	function handleTouchMove(event: TouchEvent) {
-		if (!isDragging) return;
-		currentY = event.touches[0].clientY;
-		const diff = currentY - startY;
-		
-		// Only allow dragging down
-		if (diff > 0) {
-			translateY = diff;
-		}
-	}
-
-	function handleTouchEnd() {
-		if (!isDragging) return;
-		isDragging = false;
-
-		// If dragged more than 100px, close modal
-		if (translateY > 100) {
-			onClose();
-		}
-
-		// Reset
-		translateY = 0;
-		startY = 0;
-		currentY = 0;
-	}
-
 	// ─── Google Analytics OAuth ─────────────────────────
 	function connectAnalytics() {
 		isConnectingAnalytics = true;
@@ -268,30 +233,29 @@
 		role="presentation"
 		on:click={handleBackdropClick}
 		on:keydown={handleKeydown}
-		on:touchstart={handleTouchStart}
-		on:touchmove={handleTouchMove}
-		on:touchend={handleTouchEnd}
 	>
-		<div 
+		<div
 			class="modal-container"
-			class:dragging={isDragging}
-			style="transform: translateY({translateY}px)"
+			class:dragging={sheetPull !== null}
+			style="transform: translateY({sheetPull ?? 0}px)"
 			bind:this={modalElement}
 		>
-			<!-- Drag handle (mobile) -->
-			<div class="drag-handle">
-				<div class="drag-bar"></div>
-			</div>
+			<div class="sheet-grip" use:swipeToDismiss={{ drag: (y) => (sheetPull = y), dismiss: onClose }}>
+				<!-- Drag handle (mobile) -->
+				<div class="drag-handle">
+					<div class="drag-bar"></div>
+				</div>
 
-			<!-- Header -->
-			<div class="modal-header">
-				<h2 class="modal-title">Settings</h2>
-				<button class="close-button" on:click={onClose} aria-label="Close">
-					<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-						<line x1="18" y1="6" x2="6" y2="18"></line>
-						<line x1="6" y1="6" x2="18" y2="18"></line>
-					</svg>
-				</button>
+				<!-- Header -->
+				<div class="modal-header">
+					<h2 class="modal-title">Settings</h2>
+					<button class="close-button" on:click={onClose} aria-label="Close">
+						<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<line x1="18" y1="6" x2="6" y2="18"></line>
+							<line x1="6" y1="6" x2="18" y2="18"></line>
+						</svg>
+					</button>
+				</div>
 			</div>
 
 			<!-- Content -->
@@ -806,6 +770,10 @@
 
 		.drag-handle {
 			display: block;
+		}
+
+		.sheet-grip {
+			touch-action: none;
 		}
 
 		.modal-header {

@@ -4,6 +4,7 @@
 	import { nebulakitSettings } from '$lib/stores/nebulakitSettings';
 	import { nebulakitSites, normalizeSiteUrl } from '$lib/stores/nebulakitSites';
 	import { revealWidget } from '$lib/utils/revealWidget';
+	import { swipeToDismiss } from '$lib/utils/swipeToDismiss';
 
 	// ─── Store-driven state ───
 	$: s = $nebulakitSettings;
@@ -151,9 +152,7 @@
 	}
 
 	// ─── Modal shell (mirrors CloudflareWidgetSettings) ───
-	let isDragging = false;
-	let startY = 0;
-	let translateY = 0;
+	let sheetPull: number | null = null;
 
 	function close() {
 		const first = s.isFirstTimeSetup;
@@ -167,22 +166,6 @@
 	}
 	function handleBackdropClick(event: MouseEvent) {
 		if (event.target === event.currentTarget) close();
-	}
-	function handleTouchStart(event: TouchEvent) {
-		isDragging = true;
-		startY = event.touches[0].clientY;
-	}
-	function handleTouchMove(event: TouchEvent) {
-		if (!isDragging) return;
-		const diff = event.touches[0].clientY - startY;
-		if (diff > 0) translateY = diff;
-	}
-	function handleTouchEnd() {
-		if (!isDragging) return;
-		isDragging = false;
-		if (translateY > 100) close();
-		translateY = 0;
-		startY = 0;
 	}
 	function handleKeydown(event: KeyboardEvent) {
 		if (event.key === 'Escape' && isOpen) close();
@@ -205,28 +188,27 @@
 		class="modal-backdrop"
 		role="presentation"
 		on:click={handleBackdropClick}
-		on:touchstart={handleTouchStart}
-		on:touchmove={handleTouchMove}
-		on:touchend={handleTouchEnd}
 	>
-		<div class="modal-container" class:dragging={isDragging} style="transform: translateY({translateY}px)">
-			<div class="drag-handle"><div class="drag-bar"></div></div>
+		<div class="modal-container" class:dragging={sheetPull !== null} style="transform: translateY({sheetPull ?? 0}px)">
+			<div class="sheet-grip" use:swipeToDismiss={{ drag: (y) => (sheetPull = y), dismiss: close }}>
+				<div class="drag-handle"><div class="drag-bar"></div></div>
 
-			<div class="modal-header">
-				<div class="header-title">
-					<svg viewBox="0 0 48 48" width="22" height="22" aria-hidden="true">
-						<circle cx="24" cy="24" r="21" fill="none" stroke="#7c4dff" stroke-width="2.5" />
-						<ellipse cx="24" cy="24" rx="17" ry="7" fill="none" stroke="#b39dff" stroke-width="1.5" transform="rotate(-25 24 24)" />
-						<circle cx="24" cy="24" r="5" fill="#7c4dff" />
-					</svg>
-					<h2 class="modal-title">NebulaKit Settings</h2>
+				<div class="modal-header">
+					<div class="header-title">
+						<svg viewBox="0 0 48 48" width="22" height="22" aria-hidden="true">
+							<circle cx="24" cy="24" r="21" fill="none" stroke="#7c4dff" stroke-width="2.5" />
+							<ellipse cx="24" cy="24" rx="17" ry="7" fill="none" stroke="#b39dff" stroke-width="1.5" transform="rotate(-25 24 24)" />
+							<circle cx="24" cy="24" r="5" fill="#7c4dff" />
+						</svg>
+						<h2 class="modal-title">NebulaKit Settings</h2>
+					</div>
+					<button class="close-button" on:click={close} aria-label="Close">
+						<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+							<line x1="18" y1="6" x2="6" y2="18"></line>
+							<line x1="6" y1="6" x2="18" y2="18"></line>
+						</svg>
+					</button>
 				</div>
-				<button class="close-button" on:click={close} aria-label="Close">
-					<svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
-						<line x1="18" y1="6" x2="6" y2="18"></line>
-						<line x1="6" y1="6" x2="18" y2="18"></line>
-					</svg>
-				</button>
 			</div>
 
 			<div class="modal-content">
@@ -615,6 +597,7 @@
 		.modal-container { max-width: 100%;
 			border-radius: var(--radius-modal) var(--radius-modal) 0 0; max-height: 85vh; border: none; border-top: 1px solid var(--border); border-radius: var(--radius-modal) var(--radius-modal) 0 0; }
 		.drag-handle { display: block; }
+		.sheet-grip { touch-action: none; }
 		.modal-header, .modal-content { padding: 1rem; }
 	}
 </style>
