@@ -71,6 +71,9 @@ requires a dev OAuth app whose callback is
 - The Settings panel (`SettingsModal.svelte`, opened from the user menu in the
   nav) is the one home for per-dashboard settings: columns, location access,
   temperature unit, Analytics connection, default location. Add new ones there.
+- Settings panels are bottom sheets on a phone. Swipe-down-to-close goes on the sheet's grip (handle and
+  header) through `use:swipeToDismiss` (`utils/swipeToDismiss.ts`, property-tested), never on the backdrop
+  or anything holding the scrolling content, or scrolling back up closes the sheet.
 
 ### Temperature unit
 Weather payloads are Fahrenheit; anything that shows one converts through `utils/temperatureUnit.ts`
