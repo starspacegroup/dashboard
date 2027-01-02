@@ -42,7 +42,8 @@ describe('paletteEscape', () => {
 		'CloudflareWidgetSettings',
 		'NebulaKitWidgetSettings',
 		'LayoutPicker',
-		'WidgetPicker'
+		'WidgetPicker',
+		'UserDropdown'
 	])('%s is marked as an Escape layer', (name) => {
 		const source = readFileSync(`src/lib/components/${name}.svelte`, 'utf8');
 		expect(source).toContain('data-escape-layer');

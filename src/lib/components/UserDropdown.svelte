@@ -15,6 +15,7 @@
 
 	let isOpen = false;
 	let dropdownElement: HTMLDivElement;
+	let userButton: HTMLButtonElement;
 	let currentTheme: Theme = 'auto';
 	let isSettingsOpen = false;
 
@@ -52,6 +53,13 @@
 		}
 	}
 
+	function handleKeydown(event: KeyboardEvent) {
+		if (event.key !== 'Escape' || !isOpen) return;
+		// The focused menu item is about to go; don't leave focus nowhere
+		if (dropdownElement.contains(document.activeElement)) userButton.focus();
+		closeDropdown();
+	}
+
 	// Handle event listeners only on the client side
 	$: if (browser) {
 		if (isOpen) {
@@ -62,13 +70,21 @@
 	}
 </script>
 
+<svelte:window on:keydown={handleKeydown} />
+
 <div class="user-dropdown" bind:this={dropdownElement}>
-	<button class="user-button" on:click={toggleDropdown} title="User menu">
+	<button
+		class="user-button"
+		bind:this={userButton}
+		on:click={toggleDropdown}
+		title="User menu"
+		aria-expanded={isOpen}
+	>
 		<img src={user.image || user.avatar_url} alt={user.name || user.login} class="user-avatar" />
 	</button>
 
 	{#if isOpen}
-		<div class="dropdown-menu">
+		<div class="dropdown-menu" data-escape-layer>
 			<div class="dropdown-header">
 				<img src={user.image || user.avatar_url} alt={user.name || user.login} class="user-avatar-large" />
 				<div class="user-info">
